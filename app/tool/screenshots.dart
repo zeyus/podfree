@@ -335,6 +335,7 @@ _Audio _audio() {
   final a = _Audio();
   when(() => a.playbackEventStream).thenAnswer((_) => const Stream.empty());
   when(() => a.positionStream).thenAnswer((_) => Stream.value(_position));
+  when(() => a.errorStream).thenAnswer((_) => const Stream.empty());
   when(() => a.bufferedPositionStream).thenAnswer((_) => Stream.value(_length));
   when(() => a.processingStateStream).thenAnswer((_) => const Stream.empty());
   when(() => a.playingStream).thenAnswer((_) => Stream.value(true));

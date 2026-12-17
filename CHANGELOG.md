@@ -2,6 +2,16 @@
 
 Each release (a `v<version>` tag) needs a section here: it becomes the release notes.
 
+## 0.5.1
+
+- Web: every episode after the first played the first one's audio. Each now plays its own.
+- Web: runs as WebAssembly where the browser can, which starts faster and uses less CPU.
+- Desktop: choosing episodes quickly after one another could leave the player loading forever.
+- Desktop: losing the connection no longer counts as the end of the episode. It keeps its place, isn't marked played, and the queue doesn't move on.
+- An episode that can't be played says so, with "Try again". Before, nothing told you.
+- The episode you choose shows in the player at once, not only when it has loaded, and lists highlight the one in the player.
+- Switching episodes while one loads can no longer save one episode's position to another.
+
 ## 0.5.0
 
 First release: Android, Windows, macOS, Linux and the web.

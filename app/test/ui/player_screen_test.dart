@@ -42,6 +42,7 @@ void main() {
     when(() => audio.playbackEventStream)
         .thenAnswer((_) => const Stream.empty());
     when(() => audio.positionStream).thenAnswer((_) => const Stream.empty());
+    when(() => audio.errorStream).thenAnswer((_) => const Stream.empty());
     when(() => audio.bufferedPositionStream)
         .thenAnswer((_) => const Stream.empty());
     when(() => audio.processingStateStream)
@@ -60,6 +61,7 @@ void main() {
     when(() => audio.bufferedPosition).thenReturn(Duration.zero);
     when(() => audio.speed).thenReturn(1.0);
     when(() => audio.speedStream).thenAnswer((_) => Stream.value(1.0));
+    when(audio.pause).thenAnswer((_) async {});
     when(() => audio.setVolume(any())).thenAnswer((_) async {});
     when(() => audio.setSpeed(any())).thenAnswer((_) async {});
     when(
@@ -145,6 +147,35 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Show notes'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets("the player says when an episode can't be played", (
+    tester,
+  ) async {
+    final (db, settings, service, analysis) = await loaded(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          settingsProvider.overrideWithValue(settings),
+          playerServiceProvider.overrideWithValue(service),
+          analysisServiceProvider.overrideWithValue(analysis),
+          analysisProgressProvider.overrideWith((ref) => Stream.value({})),
+        ],
+        child: const MaterialApp(home: PlayerScreen()),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Try again'), findsNothing);
+    service.failure.value = PlaybackFailure(service.current!.episode);
+    var retried = false;
+    service.handler.retry = () async => retried = true;
+    await tester.pump();
+    expect(find.textContaining("Couldn't play this episode"), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    expect(retried, isTrue);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(Duration.zero);
   });

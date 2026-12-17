@@ -186,8 +186,8 @@ melos:
         - app:web:flutter
 
     app:web:flutter:
-      description: The Flutter part of app:web:build. Serves the engine from the site itself, not from a CDN.
-      run: cd app && flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+      description: The Flutter part of app:web:build, as WebAssembly with JavaScript for browsers that can't run it. Serves the engine from the site itself, not from a CDN.
+      run: cd app && flutter build web --release --wasm --no-web-resources-cdn
 
     app:screenshots:
       description: The README's screenshots (invented shows, light and dark) -> src-res/screenshots.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -11,6 +12,8 @@ import 'package:podfree/domain/models.dart';
 import 'package:podfree/settings/app_settings.dart';
 import 'package:podfree/state/episode_actions.dart';
 import 'package:podfree/state/providers.dart';
+import 'package:podfree/ui/episode_tile.dart';
+import 'package:podfree/playback/player_service.dart';
 import 'package:podfree/ui/downloads_screen.dart';
 import 'package:podfree/ui/new_screen.dart';
 import 'package:podfree/ui/podcast_screen.dart';
@@ -29,6 +32,7 @@ void main() {
     List<EpisodeKey> queue = const [],
     Future<void> Function()? setup,
     DownloadService Function(AppDatabase db)? downloadService,
+    Stream<NowPlaying?>? nowPlaying,
   }) async {
     await tester.runAsync(() async {
       SharedPreferences.setMockInitialValues({});
@@ -61,7 +65,9 @@ void main() {
             EpisodeActions(db, downloads, settings),
           ),
           analysisProgressProvider.overrideWith((ref) => Stream.value({})),
-          nowPlayingProvider.overrideWith((ref) => Stream.value(null)),
+          nowPlayingProvider.overrideWith(
+            (ref) => nowPlaying ?? Stream.value(null),
+          ),
         ],
         child: MaterialApp(home: screen),
       ),
@@ -205,6 +211,35 @@ void main() {
     await tester.tap(find.text('Show').first);
     await settle(tester);
     expect(find.byType(PodcastScreen), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the list shows which episode is in the player', (tester) async {
+    NowPlaying now(String g) => NowPlaying(
+      episode: Episode(guid: g, feedUrl: feed, title: g, audioUrl: 'x'),
+      podcastTitle: 'Show',
+      segments: const [],
+    );
+    final playing = StreamController<NowPlaying?>();
+    addTearDown(playing.close);
+    await pump(
+      tester,
+      const QueueScreen(),
+      queue: [(feed, '1'), (feed, '2')],
+      nowPlaying: playing.stream,
+    );
+    Finder marked(String title) => find.descendant(
+      of: find.widgetWithText(EpisodeTile, title),
+      matching: find.bySemanticsLabel(RegExp('In the player')),
+    );
+    expect(find.byIcon(Icons.play_circle), findsNothing);
+    for (final (g, other) in [('1', '2'), ('2', '1')]) {
+      playing.add(now(g));
+      await tester.pump();
+      await tester.pump();
+      expect(marked('Episode $g'), findsOneWidget);
+      expect(marked('Episode $other'), findsNothing);
+    }
     await unmount(tester);
   });
 

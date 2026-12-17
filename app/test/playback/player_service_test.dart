@@ -36,15 +36,19 @@ void main() {
   var volume = 1.0;
   const length = Duration(minutes: 60);
   late StreamController<ProcessingState> states;
+  late StreamController<PlayerException> errors;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     db = AppDatabase(NativeDatabase.memory());
     settings = await AppSettings.load(testing: true);
     audio = _Player();
+    errors = StreamController<PlayerException>.broadcast();
+    when(audio.pause).thenAnswer((_) async {});
     when(() => audio.playbackEventStream)
         .thenAnswer((_) => const Stream.empty());
     when(() => audio.positionStream).thenAnswer((_) => const Stream.empty());
+    when(() => audio.errorStream).thenAnswer((_) => errors.stream);
     when(() => audio.bufferedPositionStream)
         .thenAnswer((_) => const Stream.empty());
     states = StreamController<ProcessingState>.broadcast();
@@ -156,6 +160,167 @@ void main() {
     await service.playEpisode(ep('c'));
     final row = (await db.episode(feed, 'b'))!;
     expect(row.positionMs, there.inMilliseconds);
+  });
+
+  /// What [PlayerService] asks the player to load, answered by [answer].
+  void onLoad(Future<Duration?> Function(String url) answer) =>
+      when(
+        () => audio.setAudioSource(
+          any(),
+          initialPosition: any(named: 'initialPosition'),
+          preload: any(named: 'preload'),
+        ),
+      ).thenAnswer(
+        (i) =>
+            answer('${(i.positionalArguments.single as UriAudioSource).uri}'),
+      );
+  Future<int> saved(String g) async => (await db.episode(feed, g))!.positionMs;
+
+  test('a chosen episode shows at once; the old one leaves no trace', () async {
+    final loading = Completer<Duration?>();
+    onLoad((_) => loading.future);
+    const place = Duration(minutes: 12);
+    await db.savePosition(feed, 'b', place);
+    position = const Duration(minutes: 40); // where 'a' is
+    final done = service.playEpisode(ep('b'));
+    await settle();
+    expect(playingGuid(), 'b');
+    expect(service.position.value, place);
+    expect(await saved('a'), const Duration(minutes: 40).inMilliseconds);
+
+    // Until it has loaded, the player still reports on 'a'.
+    states.add(ProcessingState.completed);
+    position = const Duration(minutes: 59);
+    await settle();
+    expect(playingGuid(), 'b');
+    expect(await saved('b'), place.inMilliseconds);
+    expect((await db.episode(feed, 'b'))!.played, isFalse);
+
+    loading.complete(length);
+    await done;
+  });
+
+  test(
+    'of two quick choices the last one plays, whichever loads first',
+    () async {
+      final loads = <String, Completer<Duration?>>{};
+      onLoad((url) => (loads[url] = Completer()).future);
+      final b = service.playEpisode(ep('b'));
+      await settle();
+      final c = service.playEpisode(ep('c'));
+      await settle();
+      expect(playingGuid(), 'c');
+      // The one before gets a second: just_audio can't replace a load that has
+      // only just begun.
+      expect(loads, hasLength(1));
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      loads['https://cdn/c']!.complete(const Duration(minutes: 3));
+      await c;
+      loads['https://cdn/b']!.complete(const Duration(minutes: 2));
+      await b;
+      expect(playingGuid(), 'c');
+      expect(service.current!.duration, const Duration(minutes: 3));
+    },
+  );
+
+  test("what can't be played says so, stays, and play tries again", () async {
+    onLoad((_) async => throw PlayerException(4, 'no', 0));
+    const place = Duration(minutes: 12);
+    await db.savePosition(feed, 'b', place);
+    clearInteractions(audio);
+    await service.playEpisode(ep('b'));
+    expect(playingGuid(), 'b', reason: 'not the next one in the queue');
+    expect(service.failure.value!.episode.guid, 'b');
+    verify(audio.pause).called(1);
+    verifyNever(audio.play);
+    errors.add(PlayerException(4, 'no', 0)); // the same one, as an event
+    position = Duration.zero;
+    await settle();
+    expect(await saved('b'), place.inMilliseconds);
+
+    // Play (any button, a headset's too) loads it again, from its place.
+    clearInteractions(audio);
+    onLoad((_) async => length);
+    await service.handler.play();
+    expect(service.failure.value, isNull);
+    verify(
+      () => audio.setAudioSource(any(), initialPosition: place, preload: true),
+    ).called(1);
+    verify(audio.play).called(1);
+
+    // An error it gets over (it plays on) is none.
+    PlayerService.errorGrace = const Duration(milliseconds: 20);
+    addTearDown(() => PlayerService.errorGrace = const Duration(seconds: 2));
+    Future<void> grace() =>
+        Future<void>.delayed(const Duration(milliseconds: 40));
+    errors.add(PlayerException(2, 'a damaged frame', 0));
+    await settle();
+    position += const Duration(seconds: 1);
+    await grace();
+    expect(service.failure.value, isNull);
+
+    // The connection is gone: it stands still.
+    errors.add(PlayerException(2, 'gone', 0));
+    await grace();
+    expect(service.failure.value!.episode.guid, 'b');
+
+    // Desktop: a load that fails never ends, there's only the event.
+    final loading = Completer<Duration?>();
+    onLoad((_) => loading.future);
+    final slow = service.playEpisode(ep('a'));
+    await settle();
+    expect(service.failure.value, isNull);
+    errors.add(PlayerException(1, 'no such file', 0));
+    await grace();
+    expect(service.failure.value!.episode.guid, 'a');
+    // It loads after all.
+    loading.complete(length);
+    await slow;
+    expect(service.failure.value, isNull);
+    onLoad((_) async => length);
+
+    // Choosing another one clears it.
+    await service.playEpisode(ep('c'));
+    expect(service.failure.value, isNull);
+  });
+
+  test('a stream cut off early is no ending', () async {
+    final positions = StreamController<Duration>.broadcast();
+    when(() => audio.positionStream).thenAnswer((_) => positions.stream);
+    final service = PlayerService(
+      handler: PodfreeAudioHandler(audio),
+      db: db,
+      settings: settings,
+      actions: actions,
+    )..init();
+    addTearDown(service.dispose);
+    addTearDown(positions.close);
+    Future<void> endAt(Duration at) async {
+      await service.playEpisode(ep('b'));
+      position = at;
+      positions.add(at);
+      await settle();
+      states.add(ProcessingState.completed);
+      await settle();
+    }
+
+    const at = Duration(minutes: 20);
+    await endAt(at);
+    expect(service.current!.episode.guid, 'b', reason: 'not the next one');
+    expect(service.failure.value!.episode.guid, 'b');
+    expect(await saved('b'), at.inMilliseconds);
+    expect((await db.episode(feed, 'b'))!.played, isFalse);
+
+    // It ends there again: that's its end, whatever length it claims.
+    await endAt(at);
+    expect((await db.episode(feed, 'b'))!.played, isTrue);
+    expect(service.current!.episode.guid, isNot('b'));
+  });
+
+  test('a length of 0 (desktop, after an error) is not "played"', () async {
+    when(() => audio.duration).thenReturn(Duration.zero);
+    await service.playEpisode(ep('b'));
+    expect((await db.episode(feed, 'a'))!.played, isFalse);
   });
 
   test('marks change what is skipped, for audio of the same length', () async {
@@ -338,12 +503,14 @@ void main() {
     await settle();
     clearInteractions(audio);
     service.sleep.endOfEpisode();
+    service.position.value = length;
     states.add(ProcessingState.completed);
     await settle();
     expect(playingGuid(), 'b');
     verifyNever(audio.play);
     expect(service.sleep.state.value, isNull);
     // Without the timer, the next ending carries on playing.
+    service.position.value = length;
     states.add(ProcessingState.completed);
     await settle();
     expect(playingGuid(), 'c');

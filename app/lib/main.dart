@@ -23,6 +23,7 @@ import 'data/repository.dart';
 import 'playback/audio_handler.dart';
 import 'playback/interruptions.dart';
 import 'playback/player_service.dart';
+import 'playback/web_player.dart';
 import 'settings/app_settings.dart';
 import 'about/licenses.dart';
 import 'state/episode_actions.dart';
@@ -38,6 +39,7 @@ Future<void> main() async {
   if (!kIsWeb) {
     JustAudioMediaKit.ensureInitialized(linux: true, windows: true);
   }
+  useWebPlayer();
 
   final db = AppDatabase();
   final settings = await AppSettings.load();

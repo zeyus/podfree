@@ -22,9 +22,14 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<SkipEvent>? _skips;
   StreamSubscription<NowPlaying?>? _episodes;
+  late final PlayerService _service = ref.read(playerServiceProvider);
 
-  /// The episode a "Skipped" bar is showing for (null: none showing).
+  /// The episode a "Skipped" or "Couldn't play" bar is showing for (null:
+  /// none showing).
   String? _skipBarFor;
+
+  /// The last bar shown was about an episode that couldn't be played.
+  var _failureBar = false;
 
   static String? _keyOf(NowPlaying? n) =>
       n == null ? null : '${n.episode.feedUrl}\n${n.episode.guid}';
@@ -32,7 +37,8 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
   @override
   void initState() {
     super.initState();
-    final service = ref.read(playerServiceProvider);
+    final service = _service;
+    service.failure.addListener(_onFailure);
     // One place announces automatic skips, whichever screen is showing.
     // A "Skipped" bar belongs to its episode: gone when another one loads.
     _episodes = service.nowPlaying.listen((n) {
@@ -45,6 +51,7 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
     _skips = service.skip.skipped.listen((e) {
       final episode = _keyOf(service.current);
       _skipBarFor = episode;
+      _failureBar = false;
       _messenger.currentState
         ?..hideCurrentSnackBar()
         ..showSnackBar(
@@ -67,6 +74,35 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
           ),
         );
     });
+  }
+
+  /// An episode couldn't be played: say so on whichever screen is showing. Gone
+  /// when something else loads.
+  void _onFailure() {
+    final failure = _service.failure.value;
+    if (failure == null) {
+      if (_failureBar) _messenger.currentState?.hideCurrentSnackBar();
+      _failureBar = false;
+      return;
+    }
+    _failureBar = true;
+    _skipBarFor = _keyOf(_service.current);
+    _messenger.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Couldn\'t play "${failure.episode.title}"'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 8),
+          persist: false,
+          action: SnackBarAction(
+            label: 'Try again',
+            onPressed: () {
+              if (_service.failure.value == failure) _service.handler.play();
+            },
+          ),
+        ),
+      );
   }
 
   /// After an Undo: the listener may have undone it because it wasn't an ad.
@@ -104,6 +140,7 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
 
   @override
   void dispose() {
+    _service.failure.removeListener(_onFailure);
     _skips?.cancel();
     _episodes?.cancel();
     super.dispose();

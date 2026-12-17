@@ -253,7 +253,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             },
           ),
           const SizedBox(height: 4),
-          _AdStatus(now: now),
+          ValueListenableBuilder<PlaybackFailure?>(
+            valueListenable: service.failure,
+            builder: (_, failure, _) => failure == null
+                ? _AdStatus(now: now)
+                : _Failure(failure, onRetry: service.handler.play),
+          ),
           if (now.episode.description.isNotEmpty)
             TextButton.icon(
               icon: Icon(_notes ? Icons.image_outlined : Icons.notes),
@@ -648,6 +653,41 @@ class _PodcastLink extends StatelessWidget {
 }
 
 /// One line explaining where the ad segments come from.
+/// Why the episode isn't playing, in place of the line about ads.
+class _Failure extends StatelessWidget {
+  const _Failure(this.failure, {required this.onRetry});
+  final PlaybackFailure failure;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.error;
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        children: [
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.error_outline, size: 18, color: color),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  failure.message,
+                  style: theme.textTheme.bodySmall?.copyWith(color: color),
+                ),
+              ),
+            ],
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Try again')),
+        ],
+      ),
+    );
+  }
+}
+
 class _AdStatus extends ConsumerWidget {
   const _AdStatus({required this.now});
   final NowPlaying now;

@@ -49,6 +49,18 @@ class NowPlaying {
   final Duration? duration;
 }
 
+/// An episode that couldn't be played, for the listener to know and retry.
+class PlaybackFailure {
+  const PlaybackFailure(this.episode);
+  final Episode episode;
+
+  String get message => episode.isDownloaded
+      ? "Couldn't play the download. Try again, or delete it and download "
+            'the episode again.'
+      : "Couldn't play this episode. Its server may be down, or you may be "
+            'offline.';
+}
+
 /// Plays episodes, applies skips, remembers positions, and answers the system
 /// media session (next/previous, Android Auto browsing).
 class PlayerService implements MediaLibrary {
@@ -82,11 +94,12 @@ class PlayerService implements MediaLibrary {
       handler.player.bufferedPositionStream.listen((b) => buffered.value = b),
     );
     _subs.add(handler.player.processingStateStream.listen(_onState));
+    _subs.add(handler.player.errorStream.listen(_onError));
     _subs.add(
       handler.player.playingStream.listen((playing) {
         sleep.playing(playing);
         if (playing) {
-          _sessionStart ??= player.position;
+          if (!_loading) _sessionStart ??= player.position;
         } else {
           unawaited(_savePosition());
           unawaited(_endSession());
@@ -114,8 +127,26 @@ class PlayerService implements MediaLibrary {
   List<EpisodeKey> _queued = const [];
   DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// Counts calls of [playEpisode]: only the latest one goes through.
+  int _loads = 0;
+
+  /// [current] is being loaded: until it has, the player's position, length
+  /// and state can still be the previous episode's.
+  bool _loading = false;
+
+  /// Why [current] isn't playing (null: nothing went wrong).
+  final failure = ValueNotifier<PlaybackFailure?>(null);
+
   /// The audio's length; before it has loaded, the feed's word for it.
-  Duration? get duration => player.duration ?? _current?.episode.duration;
+  Duration? get duration => _fileDuration ?? _current?.episode.duration;
+
+  Duration? get _fileDuration =>
+      _loading || failure.value != null ? null : player.duration;
+
+  /// How long an error gets to pass by itself (see [_onError]).
+  @visibleForTesting
+  static Duration errorGrace = const Duration(seconds: 2);
+  Timer? _errorCheck;
 
   /// Playback position, for widgets that repaint on it without rebuilding.
   final position = ValueNotifier<Duration>(Duration.zero);
@@ -249,7 +280,11 @@ class PlayerService implements MediaLibrary {
 
   /// Loads [episode] at its saved position and plays it (or not, [play]). The
   /// episode goes to the front of the queue while it's loaded.
+  ///
+  /// It's shown as the current one from the start. If it can't be loaded it
+  /// stays so, with the reason in [failure]; pressing play tries again.
   Future<void> playEpisode(Episode episode, {bool play = true}) async {
+    final load = ++_loads;
     await _savePosition();
     await _endSession();
     final key = (episode.feedUrl, episode.guid);
@@ -262,10 +297,10 @@ class PlayerService implements MediaLibrary {
     _applyPrefs();
     final speed = EffectivePrefs(settings, _overrides).speed;
     if (player.speed != speed) await player.setSpeed(speed);
-    final saved = Duration(milliseconds: row?.positionMs ?? 0);
-    final source = ep.localPath != null
-        ? await localFileUri(ep.localPath!)
-        : loadable(Uri.parse(ep.audioUrl));
+    final restart = row?.played ?? false;
+    final start = restart
+        ? Duration.zero
+        : Duration(milliseconds: row?.positionMs ?? 0);
     final item = MediaItem(
       id: '${ep.feedUrl}\n${ep.guid}',
       title: ep.title,
@@ -273,25 +308,81 @@ class PlayerService implements MediaLibrary {
       artist: podcast?.author,
       artUri: await _artUri(ep.artworkUrl ?? podcast?.artworkUrl),
     );
-    final restart = row?.played ?? false;
-    final duration = await handler.load(
-      item,
-      source,
-      initialPosition: restart ? Duration.zero : saved,
-      // Restoring at startup: don't fetch a stream until it's played.
-      preload: play || ep.localPath != null,
-    );
-    await _applySegments(
+    // Another one was chosen meanwhile.
+    if (load != _loads) return;
+    _loading = true;
+    _errorCheck?.cancel();
+    failure.value = null;
+    handler.retry = null;
+    Future<void> show(Duration? duration) => _applySegments(
       ep,
       podcast?.title ?? '',
       duration,
       podcastArtwork: podcast?.artworkUrl,
     );
+    _current = NowPlaying(
+      episode: ep,
+      podcastTitle: podcast?.title ?? '',
+      segments: const [],
+      podcastArtwork: podcast?.artworkUrl,
+    );
+    _showPosition(start);
+    await show(null);
     _updateHasNext();
     _loadChapters(ep);
+    try {
+      final source = ep.localPath != null
+          ? await localFileUri(ep.localPath!)
+          : loadable(Uri.parse(ep.audioUrl));
+      if (load != _loads) return;
+      final duration = await handler.load(
+        item,
+        source,
+        initialPosition: start,
+        // Restoring at startup: don't fetch a stream until it's played.
+        preload: play || ep.localPath != null,
+      );
+      if (load != _loads) return;
+      // Slower than [_onError] had patience for.
+      failure.value = null;
+      handler.retry = null;
+      // It kept playing from one episode to the next.
+      if (player.playing) _sessionStart ??= start;
+      await show(duration);
+    } on PlayerInterruptedException {
+      return; // stopped, or another one was chosen
+    } on Object catch (e) {
+      if (load == _loads) _failed(e);
+      return;
+    } finally {
+      if (load == _loads) _loading = false;
+    }
     await _applyGain();
     // just_audio's play() completes only when playback stops: don't wait.
     if (play) unawaited(handler.play());
+  }
+
+  /// Desktop players also report what they get over (a damaged frame, a dropped
+  /// connection), and there a load that fails never ends: this is the only sign.
+  /// So it counts if, a moment later, the episode still hasn't loaded or moved.
+  void _onError(PlayerException error) {
+    if (failure.value != null || (_errorCheck?.isActive ?? false)) return;
+    final load = _loads, at = player.position;
+    _errorCheck = Timer(errorGrace, () {
+      if (load != _loads) return;
+      if (_loading || player.position == at) _failed(error);
+    });
+  }
+
+  /// [current] can't be played, or stopped because of an error.
+  void _failed(Object error) {
+    final ep = _current?.episode;
+    if (ep == null || failure.value != null) return;
+    debugPrint('Could not play "${ep.title}" ($error)');
+    failure.value = PlaybackFailure(ep);
+    handler.retry = () => playEpisode(ep);
+    _loading = false;
+    unawaited(player.pause());
   }
 
   /// The cached file if there is one (the notification then needn't fetch it).
@@ -332,7 +423,7 @@ class PlayerService implements MediaLibrary {
     await _applySegments(
       cur.episode,
       cur.podcastTitle,
-      cur.duration ?? player.duration,
+      cur.duration ?? _fileDuration,
       keepUndo: true,
       podcastArtwork: cur.podcastArtwork,
     );
@@ -345,7 +436,7 @@ class PlayerService implements MediaLibrary {
     if (cur == null || ranges.isEmpty) return const [];
     final ep = cur.episode;
     final row = await db.episode(ep.feedUrl, ep.guid);
-    final fileDuration = cur.duration ?? player.duration;
+    final fileDuration = cur.duration ?? _fileDuration;
     final ids = await db.addMarks(
       [
         for (final (start, end, label) in ranges)
@@ -422,9 +513,20 @@ class PlayerService implements MediaLibrary {
     _nowPlaying.add(_current);
   }
 
-  void _onPosition(Duration position) {
+  void _showPosition(Duration position) {
     this.position.value = position;
     second.value = position.inSeconds;
+  }
+
+  void _onPosition(Duration position) {
+    // Not this episode's position.
+    if (_loading || failure.value != null) return;
+    // Some players go back to 0 when the audio ends.
+    if (position == Duration.zero &&
+        player.processingState == ProcessingState.completed) {
+      return;
+    }
+    _showPosition(position);
     if (_current == null) return;
     unawaited(skip.onPosition(position));
     if (DateTime.now().difference(_lastSave) > const Duration(seconds: 10)) {
@@ -433,7 +535,34 @@ class PlayerService implements MediaLibrary {
   }
 
   void _onState(ProcessingState state) {
-    if (state == ProcessingState.completed) unawaited(_finished());
+    if (state == ProcessingState.completed &&
+        !_loading &&
+        failure.value == null) {
+      unawaited(_cutShort ? _interrupted() : _finished());
+    }
+  }
+
+  /// A stream that "ended" well before its end: desktop players say so when the
+  /// connection is lost. Ending there twice, it's the length that's wrong.
+  bool get _cutShort {
+    final ep = _current?.episode, d = _fileDuration;
+    if (ep == null || ep.isDownloaded || d == null) return false;
+    final at = position.value, left = d - at, last = _cutAt;
+    return left > const Duration(seconds: 30) &&
+        left > d * 0.05 &&
+        !(last != null &&
+            last.$1 == _currentKey &&
+            (last.$2 - at).abs() < const Duration(seconds: 5));
+  }
+
+  (EpisodeKey?, Duration)? _cutAt;
+
+  Future<void> _interrupted() async {
+    final key = _currentKey, at = position.value;
+    if (key == null) return;
+    _cutAt = (key, at);
+    _failed('ended at $at');
+    await db.savePosition(key.$1, key.$2, at);
   }
 
   /// The episode played to its end: it's done, and (if enabled) the next one in
@@ -475,6 +604,8 @@ class PlayerService implements MediaLibrary {
     } else if (done != null && settings.deletePlayed) {
       // Nothing to move on to: unload, so the file can go.
       await handler.stop();
+      handler.retry = null;
+      failure.value = null;
       _current = null;
       _nowPlaying.add(null);
       chapters.value = const [];
@@ -492,7 +623,7 @@ class PlayerService implements MediaLibrary {
   @override
   Future<void> skipToNext() async {
     final cur = _currentKey;
-    final d = player.duration;
+    final d = _fileDuration;
     final share = settings.almostDone;
     final almostDone =
         cur != null &&
@@ -583,11 +714,13 @@ class PlayerService implements MediaLibrary {
 
   Future<void> _savePosition({bool? played}) async {
     final cur = _current;
-    if (cur == null) return;
+    if (cur == null || _loading || failure.value != null) return;
     _lastSave = DateTime.now();
     final pos = player.position;
     final d = player.duration;
-    final nearEnd = d != null && d - pos < const Duration(seconds: 30);
+    // (Desktop: 0 long after an error.)
+    final nearEnd =
+        d != null && d > Duration.zero && d - pos < const Duration(seconds: 30);
     await db.savePosition(
       cur.episode.feedUrl,
       cur.episode.guid,
@@ -605,6 +738,8 @@ class PlayerService implements MediaLibrary {
     sleep.dispose();
     _chapterLoader.dispose();
     chapters.dispose();
+    _errorCheck?.cancel();
+    failure.dispose();
     position.dispose();
     buffered.dispose();
     second.dispose();

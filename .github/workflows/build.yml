@@ -116,7 +116,7 @@ jobs:
         run: |
           case "${{ matrix.target }}" in
             android) flutter build apk --release --split-per-abi ;;
-            web)     flutter build web --release --no-web-resources-cdn --no-wasm-dry-run ;;
+            web)     flutter build web --release --wasm --no-web-resources-cdn ;;
             *)       flutter build "${{ matrix.target }}" --release ;;
           esac
 

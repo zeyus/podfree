@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:io' show Platform;
 
 import 'package:audio_service/audio_service.dart';
@@ -110,22 +112,49 @@ class PodfreeAudioHandler extends BaseAudioHandler with SeekHandler {
   /// Called when the listener presses play or pause (any surface).
   void Function()? onUserPlayPause;
 
+  /// Set when the episode couldn't be played: what [play] does instead.
+  Future<void> Function()? retry;
+
   /// What [load] left for [play] to fetch (preload: false).
   AudioSource? _waiting;
 
+  /// just_audio (0.10.6) stays on "loading" for good if a load is replaced
+  /// while its native player is still being made (the first one, or after an
+  /// error). So the next load waits for this: the last one has ended, or had a
+  /// second, which is plenty for that.
+  Future<void> _settled = Future.value();
+  int _loads = 0;
+
+  Future<T> _settling<T>(Future<T> load) {
+    final done = Completer<void>();
+    void end() => done.isCompleted ? null : done.complete();
+    final timer = Timer(const Duration(seconds: 1), end);
+    _settled = done.future;
+    return load.whenComplete(() {
+      timer.cancel();
+      end();
+    });
+  }
+
+  /// Throws [PlayerInterruptedException] if another load comes after it.
   Future<Duration?> load(
     MediaItem item,
     Uri source, {
     Duration initialPosition = Duration.zero,
     bool preload = true,
   }) async {
+    final load = ++_loads;
     mediaItem.add(item);
+    await _settled;
+    if (load != _loads) throw PlayerInterruptedException('replaced');
     final audio = AudioSource.uri(source, tag: item);
     _waiting = preload ? null : audio;
-    final duration = await player.setAudioSource(
-      audio,
-      initialPosition: initialPosition,
-      preload: preload,
+    final duration = await _settling(
+      player.setAudioSource(
+        audio,
+        initialPosition: initialPosition,
+        preload: preload,
+      ),
     );
     // Until it has loaded, the player says it's at 0, and that would be shown
     // and saved. A seek moves it there, and fetches nothing.
@@ -139,6 +168,7 @@ class PodfreeAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> play() async {
     onUserPlayPause?.call();
+    if (retry case final again?) return again();
     final audio = _waiting;
     if (audio != null) {
       _waiting = null;
@@ -147,6 +177,14 @@ class PodfreeAudioHandler extends BaseAudioHandler with SeekHandler {
         audio,
         initialPosition: player.position,
         preload: false,
+      );
+      // Fetches it, with a new native player.
+      unawaited(
+        _settling(
+          player.processingStateStream
+              .firstWhere((s) => s == ProcessingState.ready)
+              .then<void>((_) {}, onError: (_) {}),
+        ),
       );
     }
     return player.play();

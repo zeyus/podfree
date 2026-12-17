@@ -34,6 +34,14 @@
   );
   _flutter.loader
     .load({
+      config: {
+        // WebAssembly wherever it runs, not only in Chromium (Flutter's
+        // default). Browsers without it get the JavaScript version.
+        wasmAllowList: { blink: true, gecko: true, webkit: true },
+        // More threads need a cross-origin isolated page, which couldn't play
+        // episodes from most podcast hosts.
+        forceSingleThreadedSkwasm: true,
+      },
       onEntrypointLoaded: async (engine) => {
         try {
           step(55, 'Loading the app…');

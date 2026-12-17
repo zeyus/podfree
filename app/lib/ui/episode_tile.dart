@@ -67,6 +67,13 @@ class EpisodeTile extends ConsumerWidget {
     final queued = ref.watch(
       queueKeysProvider.select((v) => v.value?.contains(row.key) ?? false),
     );
+    // Only the rows that change rebuild when another episode loads.
+    final loaded = ref.watch(
+      nowPlayingProvider.select((v) {
+        final e = v.value?.episode;
+        return e != null && (e.feedUrl, e.guid) == row.key;
+      }),
+    );
     final t = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     // Played episodes are faded, so what's left to hear stands out.
@@ -103,6 +110,7 @@ class EpisodeTile extends ConsumerWidget {
       contentPadding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
       selected: selected,
       selectedTileColor: scheme.secondaryContainer.withValues(alpha: 0.5),
+      tileColor: loaded ? scheme.primary.withValues(alpha: 0.1) : null,
       leading: selecting
           ? SizedBox.square(
               dimension: 48,
@@ -137,7 +145,12 @@ class EpisodeTile extends ConsumerWidget {
             ep.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: played
+            style: loaded
+                ? t.bodyLarge?.copyWith(
+                    color: scheme.primary,
+                    fontWeight: FontWeight.w600,
+                  )
+                : played
                 ? t.bodyLarge?.copyWith(color: fade(scheme.onSurfaceVariant))
                 : null,
           ),
@@ -145,11 +158,20 @@ class EpisodeTile extends ConsumerWidget {
       ),
       subtitle: Row(
         children: [
+          if (loaded) ...[
+            Icon(
+              Icons.play_circle,
+              size: 16,
+              color: scheme.primary,
+              semanticLabel: 'In the player',
+            ),
+            const SizedBox(width: 4),
+          ],
           if (row.isNew) ...[
             Icon(Icons.fiber_new, size: 16, color: scheme.primary),
             const SizedBox(width: 4),
           ],
-          if (queued) ...[
+          if (queued && !loaded) ...[
             Icon(Icons.queue_music, size: 14, color: scheme.onSurfaceVariant),
             const SizedBox(width: 4),
           ],

@@ -2,7 +2,9 @@
 
 Ad-free podcast experience
 
-![podfree](src-res/App-logo-640h.png)
+<p align="center">
+    ![podfree](src-res/App-logo-640h.png)
+</p>
 
 A podcast player that works wherever you are. It uses a machine learning model trained on a bunch of podcasts for ad detection and does a good job at finding and skipping them.
 
@@ -23,7 +25,7 @@ A podcast player that works wherever you are. It uses a machine learning model t
   </picture>
 </p>
 
-<sub>The podcasts and episodes in the screenshots are not a real ;)</sub>
+<sub>The podcasts and episodes in the screenshots are not real - but the screenshots are real ;)</sub>
 
 ## Features
 
@@ -41,7 +43,7 @@ A podcast player that works wherever you are. It uses a machine learning model t
 
 ## Download
 
-Get the latest version from the [releases page](https://github.com/zeyus/podfree/releases/latest), or [try it in your browser](https://zeyus.github.io/podfree/) first ([with some limitations](#web-version)).
+Get the latest version from the [releases page](https://github.com/zeyus/podfree/releases/latest), or [try it in your browser](https://zeyus.com/podfree/) first ([with some limitations](#web-version)).
 
 | System | File | Good to know |
 | --- | --- | --- |
@@ -87,7 +89,7 @@ The engine that runs the model is written in Rust ([app/rust](app/rust)), and th
 
 ## Web version
 
-You can try out the app in a web-browser to see if you like it. There are some limitations, though:
+You can [try out the app](https://zeyus.com/podfree/) in a web-browser to see if you like it. There are some limitations, though:
 
 - Some podcasts will not allow you to subscribe from the browser (about 75% work)
 - Ad detection will not work for all podcasts in the browser (~40% work)

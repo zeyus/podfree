@@ -100,9 +100,14 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Test the audio player in a browser
+        working-directory: app
+        run: |
+          flutter test --platform chrome test/playback/web_player_test.dart
+          flutter test --platform chrome --wasm test/playback/web_player_test.dart
       - name: Build
         working-directory: app
-        run: flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+        run: flutter build web --release --wasm --no-web-resources-cdn
 
   # The tests need torch for ROCm (many GB), so they stay local: melos run ml:test.
   # What the app relies on, parity with the Python reference, is in the rust job.
