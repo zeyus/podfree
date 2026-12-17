@@ -1,0 +1,79 @@
+{
+  "format": "podfree-backup",
+  "version": 1,
+  "needs": 1,
+  "app": "0.6.0",
+  "created": "2026-12-17T12:00:00.000Z",
+  "podcasts": [
+    {
+      "feed": "https://one.example/rss",
+      "title": "One",
+      "author": "Host",
+      "artwork": "https://one.example/art.jpg",
+      "subscribed": "2026-01-02T03:04:05.000Z",
+      "oldestFirst": true,
+      "settings": {
+        "autoDownload": false,
+        "keepDownloads": 5,
+        "newEpisodes": "queueEnd",
+        "speed": 1.5,
+        "normalizeVolume": true,
+        "skip": {"sponsor": "manual"}
+      },
+      "episodes": [
+        {
+          "guid": "a",
+          "title": "Started",
+          "audio": "https://one.example/a.mp3",
+          "published": "2026-12-01T00:00:00.000Z",
+          "durationMs": 3600000,
+          "artwork": "https://one.example/a.jpg",
+          "chapters": "https://one.example/a.json",
+          "positionMs": 600000,
+          "downloaded": true
+        },
+        {"guid": "b", "title": "Played", "audio": "https://one.example/b.mp3", "played": true},
+        {"guid": "c", "title": "New", "audio": "https://one.example/c.mp3", "new": true}
+      ]
+    },
+    {
+      "feed": "https://two.example/rss",
+      "title": "Two",
+      "subscribed": "2026-02-02T00:00:00.000Z",
+      "episodes": [
+        {"guid": "a", "title": "Queued", "audio": "https://two.example/a.mp3"}
+      ]
+    }
+  ],
+  "queue": [
+    {"feed": "https://two.example/rss", "guid": "a"},
+    {"feed": "https://one.example/rss", "guid": "a"}
+  ],
+  "player": {"feed": "https://one.example/rss", "guid": "a"},
+  "marks": [
+    {
+      "feed": "https://one.example/rss",
+      "guid": "a",
+      "startMs": 1000,
+      "endMs": 61000,
+      "label": "ad",
+      "fileDurationMs": 3600000,
+      "model": "m1",
+      "podcast": "One",
+      "title": "Started",
+      "audio": "https://one.example/a.mp3",
+      "created": "2026-12-02T00:00:00.000Z"
+    },
+    {"feed": "https://gone.example/rss", "guid": "x", "startMs": 0, "endMs": 5000, "label": "not_ad"}
+  ],
+  "settings": {
+    "appearance.themeMode": "dark",
+    "playback.speed": 1.25,
+    "playback.skipForwardSeconds": 45,
+    "downloads.wifiOnly": false,
+    "controls.extras": ["next"],
+    "tabs.hidden": ["downloads"],
+    "skip.selfpromo": "off"
+  },
+  "account": {"server": "https://sync.example", "username": "me", "password": "secret"}
+}

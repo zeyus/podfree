@@ -150,6 +150,7 @@ class Subscriptions {
   }
 
   Future<void> _apply(FeedUpdate u) async {
+    if (u.restored) return; // auto-download catches up at the next refresh
     final feed = u.podcast.feedUrl;
     final prefs = await prefsOf(feed);
     final keys = [for (final g in u.newGuids) (feed, g)];

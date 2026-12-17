@@ -12,12 +12,20 @@ import 'rss_parser.dart';
 
 /// What a feed fetch changed.
 class FeedUpdate {
-  const FeedUpdate(this.podcast, this.newGuids, {required this.firstTime});
+  const FeedUpdate(
+    this.podcast,
+    this.newGuids, {
+    required this.firstTime,
+    this.restored = false,
+  });
   final Podcast podcast;
 
   /// Episodes not seen before (on a first subscription: just the latest).
   final List<String> newGuids;
   final bool firstTime;
+
+  /// The first fetch since the podcast was restored from a backup.
+  final bool restored;
 }
 
 /// Subscriptions and feed refreshes.
@@ -59,13 +67,19 @@ class PodcastRepository {
     final bytes = res.bodyBytes;
     final charset = res.headers['content-type'];
     final parsed = await _parseInBackground(bytes, charset, feedUrl);
-    final known = await db.podcast(feedUrl) != null;
+    final row = await db.podcastRow(feedUrl);
+    final known = row != null;
+    // Restored from a backup: what the feed has beyond that isn't news.
+    final restored = known && row.refreshedAt == null;
     final before = known ? await db.guidsOf(feedUrl) : const <String>{};
     final podcast = parsed.podcast.copyWith(
       artworkUrl: parsed.podcast.artworkUrl ?? artworkFallback,
     );
     await db.upsertPodcast(podcast);
-    await db.upsertEpisodes(parsed.episodes);
+    await db.upsertEpisodes(parsed.episodes, markNew: !restored);
+    if (restored) {
+      return FeedUpdate(podcast, const [], firstTime: false, restored: true);
+    }
     // A new subscription shouldn't flood "New" with the back catalogue: only
     // its latest episode counts as new.
     final List<String> fresh;

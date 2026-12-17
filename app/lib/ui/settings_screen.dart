@@ -11,6 +11,7 @@ import '../settings/app_settings.dart';
 import '../state/providers.dart';
 import 'about_screen.dart';
 import 'activity_sheet.dart';
+import 'backup_flows.dart';
 import 'controls_screen.dart';
 import 'detector_tile.dart';
 import 'opml_flows.dart';
@@ -210,9 +211,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.file_upload_outlined),
             title: const Text('Export podcasts'),
-            subtitle: const Text(
-              'As an OPML file, for another app or a backup',
-            ),
+            subtitle: const Text('For another app (OPML file)'),
             onTap: () => exportOpmlFlow(context, ref),
           ),
           ListTile(
@@ -226,6 +225,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onTap: () async {
               await Navigator.of(context).push(SyncScreen.route());
               setState(() {});
+            },
+          ),
+          const Divider(height: 32),
+          const _Section('Backup'),
+          ListTile(
+            leading: const Icon(Icons.save_alt),
+            title: const Text('Back up'),
+            subtitle: const Text(
+              'Podcasts, queue, progress and settings, in a file',
+            ),
+            onTap: () => exportBackupFlow(context, ref),
+          ),
+          ListTile(
+            leading: const Icon(Icons.settings_backup_restore),
+            title: const Text('Restore a backup'),
+            subtitle: const Text('From this or another device'),
+            onTap: () async {
+              await importBackupFlow(context, ref);
+              if (mounted) setState(() {});
             },
           ),
           const Divider(height: 32),

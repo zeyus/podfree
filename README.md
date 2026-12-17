@@ -3,7 +3,7 @@
 Ad-free podcast experience
 
 <p align="center">
-    ![podfree](src-res/App-logo-640h.png)
+    <img src="src-res/App-logo-640h.png" alt="The podfree logo, a stylized bird in flight wearing headphones">
 </p>
 
 A podcast player that works wherever you are. It uses a machine learning model trained on a bunch of podcasts for ad detection and does a good job at finding and skipping them.
@@ -36,6 +36,7 @@ A podcast player that works wherever you are. It uses a machine learning model t
 - Automatic downloads, queue management
 - Per-podcast settings
 - Import / Export OPML for managing your subscriptions between apps
+- Back up and restore everything (podcasts, queue, progress, settings), also on another device or in the web version
 - Connect to your gpodder compatible service to synchronize your subscriptions and playback progress
 - No trackers / analytics / ads (this applies to the application, the podcasts are fetched from external servers, and as such might contain ads or trackers)
 - Cross-platform: Linux, Windows, macOS, Android. iOS is possible, but you would need to build it yourself for the moment

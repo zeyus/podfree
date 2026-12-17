@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'activity_sheet.dart';
 import 'add_feed_flow.dart';
+import 'backup_flows.dart';
 import 'info_sheet.dart';
 import '../domain/models.dart';
 import '../domain/podcast_prefs.dart';
@@ -257,6 +258,13 @@ class _EmptyLibrary extends StatelessWidget {
                 icon: const Icon(Icons.file_download_outlined),
                 label: const Text('Import from another app'),
                 onPressed: () => importOpmlFlow(context, ref),
+              ),
+            ),
+            Consumer(
+              builder: (context, ref, _) => TextButton.icon(
+                icon: const Icon(Icons.settings_backup_restore),
+                label: const Text('Restore a backup'),
+                onPressed: () => importBackupFlow(context, ref),
               ),
             ),
             Consumer(

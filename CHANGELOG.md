@@ -2,6 +2,12 @@
 
 Each release (a `v<version>` tag) needs a section here: it becomes the release notes.
 
+## 0.6.0
+
+- Back up your podcasts, queue, listening progress, ad marks and settings to a file, and restore it after reinstalling or on another device (Settings → Backup). You choose what to take from a backup; it's added to what you have.
+- Downloaded episodes aren't in the file, but they can be downloaded again when restoring.
+- Your sync account is only in the file if you ask for it.
+
 ## 0.5.1
 
 - Web: every episode after the first played the first one's audio. Each now plays its own.

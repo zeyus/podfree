@@ -88,12 +88,19 @@ class AppSettings implements PodcastDefaults {
   static const _failuresRetriedFor = 'app.failuresRetriedFor';
   static String _skipMode(SegmentCategory c) => 'skip.${c.name}';
 
+  static bool Function(String) _nameOf(List<Enum> values) =>
+      (v) => values.any((e) => e.name == v);
+
   static List<SettingsGroup> _groups(SettingsStore store) {
     SettingsGroup group(String key, List<Setting> items) =>
         SettingsGroup(key: key, items: items, store: store);
     return [
       group('appearance', [
-        StringSetting(key: 'themeMode', defaultValue: 'system'),
+        StringSetting(
+          key: 'themeMode',
+          defaultValue: 'system',
+          validator: _nameOf(ThemeMode.values),
+        ),
         IntSetting(
           key: 'accent',
           defaultValue: Appearance.defaultAccent.toARGB32(),
@@ -125,12 +132,21 @@ class AppSettings implements PodcastDefaults {
         StringSetting(
           key: 'whenOthersSpeak',
           defaultValue: DuckBehavior.pause.name,
+          validator: _nameOf(DuckBehavior.values),
         ),
         StringSetting(key: 'lastEpisode', defaultValue: ''),
       ]),
       group('controls', [
-        StringSetting(key: 'left', defaultValue: ControlButton.back.name),
-        StringSetting(key: 'right', defaultValue: ControlButton.forward.name),
+        StringSetting(
+          key: 'left',
+          defaultValue: ControlButton.back.name,
+          validator: _nameOf(ControlLayout.leftOptions),
+        ),
+        StringSetting(
+          key: 'right',
+          defaultValue: ControlButton.forward.name,
+          validator: _nameOf(ControlLayout.rightOptions),
+        ),
         StringListSetting(
           key: 'extras',
           defaultValue: [
@@ -184,7 +200,11 @@ class AppSettings implements PodcastDefaults {
       group('lists', [
         StringListSetting(key: 'oldestFirstPodcasts', defaultValue: const []),
         BoolSetting(key: 'podcastHidePlayed', defaultValue: false),
-        StringSetting(key: 'downloadsSort', defaultValue: 'newest'),
+        StringSetting(
+          key: 'downloadsSort',
+          defaultValue: EpisodeSort.newest.name,
+          validator: _nameOf(EpisodeSort.values),
+        ),
         BoolSetting(key: 'downloadsHidePlayed', defaultValue: false),
         StringSetting(
           key: 'swipeRight',
@@ -246,18 +266,78 @@ class AppSettings implements PodcastDefaults {
     await _s.setInt(_version, 1);
   }
 
+  // ---- backup -------------------------------------------------------------
+
+  /// Not in a backup's settings: this install's own state (with the password),
+  /// and what the backup keeps with the podcasts. A setting added later is
+  /// backed up unless it's listed here.
+  static bool _notBackedUp(String key) =>
+      key.startsWith('sync.') ||
+      const {
+        _version,
+        _failuresRetriedFor,
+        _lastEpisode,
+        _oldestFirst,
+      }.contains(key);
+
+  /// Every setting worth a backup, by key.
+  Map<String, Object> toBackup() => {
+    for (final MapEntry(key: group, value: g) in _s.groups.entries)
+      for (final s in g.items)
+        if (!_notBackedUp('$group.${s.key}'))
+          '$group.${s.key}': _s.get<dynamic>('$group.${s.key}') as Object,
+  };
+
+  /// Takes over the settings of a backup. Returns the keys left alone: ones
+  /// this version doesn't have, or with values it can't use.
+  Future<List<String>> restoreBackup(Map<String, Object?> values) async {
+    final known = toBackup();
+    final ignored = <String>[];
+    for (final MapEntry(:key, :value) in values.entries) {
+      // JSON (and browsers) don't tell 1.0 from 1.
+      final Object? v = switch ((known[key], value)) {
+        (final bool _, final bool v) => v,
+        // Doubles first: in a browser every int is one too.
+        (final double _, final num v) when _isDouble(key) => v.toDouble(),
+        (final int _, final num v) when v.isFinite && v == v.roundToDouble() =>
+          v.toInt(),
+        (final String _, final String v) => v,
+        (final List<String> _, final List<Object?> v)
+            when v.every((e) => e is String) =>
+          v.cast<String>().toList(),
+        _ => null,
+      };
+      try {
+        v == null ? ignored.add(key) : await _s.setValue(key, v);
+      } on SettingValidationException {
+        ignored.add(key);
+      }
+    }
+    appearance.value = _readAppearance();
+    tabs.value = _readTabs();
+    queueArtwork.value = _s.getBool(_queueArtwork);
+    return ignored;
+  }
+
+  bool _isDouble(String key) {
+    final [group, name] = key.split('.');
+    return _s.groups[group]!.items.any(
+      (s) => s.key == name && s is DoubleSetting,
+    );
+  }
+
   // ---- appearance ---------------------------------------------------------
 
   /// The current look; the app rebuilds its theme when this changes.
-  late final appearance = ValueNotifier(
-    Appearance(
-      mode:
-          ThemeMode.values
-              .where((m) => m.name == _s.getString(_themeMode))
-              .firstOrNull ??
-          ThemeMode.system,
-      accent: Color(_s.getInt(_accent)),
-    ),
+  late final appearance = ValueNotifier(_readAppearance());
+
+  Appearance _readAppearance() => Appearance(
+    mode:
+        ThemeMode.values
+            .where((m) => m.name == _s.getString(_themeMode))
+            .firstOrNull ??
+        ThemeMode.system,
+    accent: Color(_s.getInt(_accent)),
   );
 
   Future<void> setThemeMode(ThemeMode m) async {
@@ -273,12 +353,12 @@ class AppSettings implements PodcastDefaults {
   // ---- tabs ---------------------------------------------------------------
 
   /// The navigation bar's tabs; the app's frame rebuilds when this changes.
-  late final tabs = ValueNotifier(
-    TabLayout.parse(
-      _s.getStringList(_tabOrder),
-      _s.getStringList(_tabHidden),
-      counts: _s.getBool(_tabCounts),
-    ),
+  late final tabs = ValueNotifier(_readTabs());
+
+  TabLayout _readTabs() => TabLayout.parse(
+    _s.getStringList(_tabOrder),
+    _s.getStringList(_tabHidden),
+    counts: _s.getBool(_tabCounts),
   );
 
   Future<void> setTabs(TabLayout l) async {
