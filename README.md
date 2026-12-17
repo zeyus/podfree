@@ -2,7 +2,28 @@
 
 Ad-free podcast experience
 
+![podfree](src-res/App-logo-640h.png)
+
 A podcast player that works wherever you are. It uses a machine learning model trained on a bunch of podcasts for ad detection and does a good job at finding and skipping them.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src-res/screenshots/player-dark.png">
+    <img src="src-res/screenshots/player-light.png" width="280" alt="The player on a phone, with the ads marked on the timeline">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src-res/screenshots/library-dark.png">
+    <img src="src-res/screenshots/library-light.png" width="280" alt="The library on a phone">
+  </picture>
+</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src-res/screenshots/desktop-dark.png">
+    <img src="src-res/screenshots/desktop-light.png" width="800" alt="The desktop layout: a podcast with the player beside it">
+  </picture>
+</p>
+
+<sub>The podcasts and episodes in the screenshots are not a real ;)</sub>
 
 ## Features
 
@@ -76,7 +97,7 @@ These restrictions only apply to the web version, the desktop and mobile apps wi
 
 ## Disclaimer
 
-This project was mostly vibe-coded. I'm not proud of that. The idea (by that I mean, the pipeline, training, data sources, features) is all mine, as well as bits and pieces of code reused from my other flutter/dart projects, but most of the code was generated. I understand if you want nothing to do with it.
+This project was mostly vibe-coded. I'm not proud of that. The idea (by that I mean, the pipeline, training, data sources, features), and the vector logo is all by me, as well as bits and pieces of code reused from my other flutter/dart projects, but most of the code was generated. I understand if you want nothing to do with it.
 
 
 ## License

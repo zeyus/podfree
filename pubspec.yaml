@@ -189,6 +189,10 @@ melos:
       description: The Flutter part of app:web:build. Serves the engine from the site itself, not from a CDN.
       run: cd app && flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
 
+    app:screenshots:
+      description: The README's screenshots (invented shows, light and dark) -> src-res/screenshots.
+      run: cd app && flutter test tool/screenshots.dart
+
     app:web:serve:
       description: Serve the last app:web:build at http://localhost:8787.
       run: python3 -m http.server 8787 --bind 127.0.0.1 --directory app/build/web
