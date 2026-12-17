@@ -1,0 +1,79 @@
+name: podfree
+description: "Ad-free podcast experience"
+publish_to: 'none'
+version: 0.5.0+5
+
+environment:
+  sdk: ^3.14.3
+resolution: workspace
+
+dependencies:
+  audio_service: ^0.18.19
+  audio_service_mpris: ^1.0.0-beta.4
+  audio_service_win: ^0.1.0
+  audio_session: ^0.2.4
+  background_downloader: ^9.7.1
+  collection: ^1.19.1
+  crypto: ^3.0.8
+  drift: ^2.36.0
+  drift_flutter: ^0.3.1
+  easy_shared_preferences: ^1.1.2
+  file_picker: ^13.6.3
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.5.0
+  flutter_rust_bridge: 2.13.0
+  flutter_rust_bridge_hooks: 2.13.0
+  http: ^1.7.0
+  just_audio: ^0.10.6
+  just_audio_media_kit: ^2.1.0
+  material_ui: ^1.13.0
+  media_kit_libs_linux: ^1.2.1
+  media_kit_libs_windows_audio: ^1.0.9
+  package_info_plus: ^10.2.2
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  web: ^1.1.1
+  workmanager: ^0.10.10
+  xml: ^7.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ^2.36.0
+  build_runner: ^2.17.1
+  mocktail: ^1.0.5
+  shared_preferences: ^2.5.6
+  flutter_launcher_icons: ^0.14.4
+  fake_async: ^1.3.3
+
+flutter:
+  uses-material-design: true
+  assets:
+    # On-device ad detection model: `melos run ml:export -- <checkpoint>`.
+    - assets/models/
+    # The app's icon, for the About page (tool/make_icons.sh).
+    - assets/icon/
+    # Licenses of the Rust crates in the native core: `melos run app:licenses`.
+    - assets/licenses/
+
+# App icons, from src-res/ (tool/make_icons.sh makes the sources and runs this).
+flutter_launcher_icons:
+  image_path: ../src-res/generated/icon.png
+  android: true
+  min_sdk_android: 24
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: ../src-res/generated/icon-foreground.png
+  adaptive_icon_monochrome: ../src-res/generated/icon-monochrome.png
+  ios: true
+  remove_alpha_ios: true
+  web:
+    generate: true
+    background_color: "#000000"
+    theme_color: "#ff007c"
+  windows:
+    generate: true
+    icon_size: 256
+  macos:
+    generate: true

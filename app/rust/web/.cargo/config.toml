@@ -1,0 +1,7 @@
+[build]
+target = "wasm32-unknown-unknown"
+
+[target.wasm32-unknown-unknown]
+# simd128: every current browser has it, and inference is far slower without.
+# The custom getrandom backend (src/lib.rs) avoids needing wasm-bindgen.
+rustflags = ["-C", "target-feature=+simd128", "--cfg", "getrandom_backend=\"custom\""]

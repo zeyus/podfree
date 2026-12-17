@@ -1,0 +1,19 @@
+# Curated podcast channels for training-data selection (podfree-ml select).
+#
+# The heuristics in podfree_ml/select.py already find most podcast channels in
+# the SponsorBlock data. Use this file to
+#   * force-include a channel the heuristics miss (it becomes a "seed"), or
+#   * exclude a false positive (exclude: true).
+# `rss` is optional. It records the show's podcast feed so the same mapping can
+# later seed the hand-labelled RSS test set.
+#
+# Find candidates with:  uv run podfree-ml select --list-channels 100
+#
+# channels:
+#   - name: Example Show
+#     channel_id: UCxxxxxxxxxxxxxxxxxxxxxx
+#     rss: https://example.com/feed.xml
+#   - name: Not actually a podcast
+#     channel_id: UCyyyyyyyyyyyyyyyyyyyyyy
+#     exclude: true
+channels: []

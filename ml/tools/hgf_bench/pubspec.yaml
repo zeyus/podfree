@@ -1,0 +1,21 @@
+name: hgf_bench
+description: Deep HGF heads on podfree's per-step features (host-read ad bench).
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  args: ^2.6.0
+  hgf_deep:
+    path: ../../../../hgf.dart/packages/hgf_deep
+  hgf:
+    path: ../../../../hgf.dart/packages/hgf
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.28.0
+
+dependency_overrides:
+  hgf:
+    path: ../../../../hgf.dart/packages/hgf

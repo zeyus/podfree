@@ -1,0 +1,127 @@
+name: Release
+
+# Started by pushing a `v<version>` tag:
+#
+#   parse ─┬→ CI passed on this commit ─┬→ GitHub release, with the builds
+#          └→ builds (build.yml) ───────┘   └→ GitHub Pages (pages.yml)
+#
+# A tag that doesn't match app/pubspec.yaml's version, or whose version has no
+# section in CHANGELOG.md, fails in `parse`.
+
+on:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  parse:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.parse.outputs.version }}
+      prerelease: ${{ steps.parse.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Parse and check tag
+        id: parse
+        run: .github/scripts/parse_release_tag.sh "$GITHUB_REF_NAME"
+
+  # CI doesn't run for tags: a tagged commit normally has a run from its push
+  # to main (passed or still running). Without one, start one on the tag.
+  ci:
+    needs: parse
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # to start a CI run when the commit has none
+    steps:
+      - name: Wait for a passed CI run of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUNS_URL: repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${{ github.sha }}&per_page=50
+        run: |
+          STARTED=false
+          for _ in $(seq 60); do
+            RUNS="$(gh api "$RUNS_URL" --jq '[.workflow_runs[] | {status, conclusion}]')"
+            if [ "$(echo "$RUNS" | jq 'length')" = 0 ] && [ "$STARTED" = false ]; then
+              echo "::notice::No CI run of $GITHUB_SHA; starting one on $GITHUB_REF_NAME."
+              gh workflow run ci.yml --ref "$GITHUB_REF_NAME"
+              STARTED=true
+            fi
+            if [ "$(echo "$RUNS" | jq 'any(.[]; .conclusion == "success")')" = "true" ]; then
+              echo "CI passed on $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$(echo "$RUNS" | jq 'length > 0 and all(.[]; .status == "completed")')" = "true" ]; then
+              echo "::error::CI did not pass on $GITHUB_SHA; fix it and re-tag (or re-run CI, then this workflow)."
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "::error::No passed CI run of $GITHUB_SHA within an hour."
+          exit 1
+
+  # Runs alongside the CI wait; released only once both are done.
+  build:
+    needs: parse
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.parse.outputs.version }}
+    secrets: inherit
+
+  github-release:
+    needs: [parse, ci, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Release notes from CHANGELOG
+        env:
+          VERSION: ${{ needs.parse.outputs.version }}
+        run: |
+          {
+            .github/scripts/changelog_section.sh CHANGELOG.md "$VERSION"
+            echo ""
+            echo "How to install each file: https://github.com/$GITHUB_REPOSITORY#download"
+          } | tee release_notes.md
+
+      - name: Download builds
+        uses: actions/download-artifact@v8
+        with:
+          pattern: podfree-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Podfree ${{ needs.parse.outputs.version }}
+          body_path: release_notes.md
+          prerelease: ${{ needs.parse.outputs.prerelease == 'true' }}
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.apk
+          fail_on_unmatched_files: true
+
+  # On the main branch: GitHub lets only that deploy to Pages by default.
+  pages:
+    needs: [parse, github-release]
+    if: needs.parse.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Deploy the web version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --ref "${{ github.event.repository.default_branch }}" -f tag="$GITHUB_REF_NAME"

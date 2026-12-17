@@ -1,0 +1,40 @@
+[package]
+name = "podfree_core"
+version = "0.1.0"
+edition = "2024"
+description = "On-device podcast ad detection: decode, resample, run the ONNX models, post-process."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = ["bridge"]
+# The Dart bindings. Only the browser build (web/) leaves them out.
+bridge = ["dep:flutter_rust_bridge"]
+
+[dependencies]
+anyhow = "1"
+flutter_rust_bridge = { version = "=2.13.0", optional = true }
+opus-pure = { version = "0.2.6", default-features = false }
+rubato = "5.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "ogg", "vorbis", "flac", "wav", "pcm", "adpcm", "alac", "mkv"] }
+tract-onnx = "0.23"
+
+[dev-dependencies]
+hound = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Inference is far too slow without optimisation, even in tests.
+[profile.dev.package."*"]
+opt-level = 3
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

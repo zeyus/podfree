@@ -1,0 +1,87 @@
+[project]
+name = "podfree-ml"
+version = "0.1.0"
+description = "Training pipeline for Podfree's on-device podcast ad detector"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+license = "CC-BY-NC-SA-4.0"
+dependencies = [
+    "torch>=2.15",
+    # ROCm runtime pieces torch pulls in transitively. Listed directly so that
+    # [tool.uv.sources] routes them to the PyTorch index (sources only apply to
+    # direct dependencies).
+    "rocm[libraries,device-gfx1102]==10.0.*",
+    "rocm-sdk-core==10.0.*",
+    "rocm-sdk-libraries==10.0.*",
+    "rocm-sdk-device-gfx1102==10.0.*",
+    "triton-rocm>=3.9,<3.10",
+    "numpy>=2.3",
+    "duckdb>=1.4",
+    "polars>=1.30",
+    "pyarrow>=21",
+    "pyyaml>=6",
+    "onnx>=1.19",
+    "onnxruntime>=1.23",
+    "tqdm>=4.67",
+    "defusedxml>=0.7.1",
+]
+
+[project.scripts]
+podfree-ml = "podfree_ml.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.4", "ruff>=0.14"]
+speech = [
+    "transformers>=4.57",
+]
+
+[tool.uv]
+package = true
+python-preference = "only-managed"
+# Training happens on Linux x86_64 only; ROCm wheels use the bare linux_x86_64 tag.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# torch's ROCm wheels depend on rocm[device-all] (every GPU target, many GB).
+# Only the RX 7600 (gfx1102) is needed here.
+override-dependencies = [
+    "rocm[libraries,device-gfx1102]==10.0.* ; sys_platform == 'linux'",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+triton-rocm = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+rocm = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+rocm-sdk-core = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+rocm-sdk-libraries = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+rocm-sdk-device-gfx1102 = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm10.0"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["podfree_ml"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclasses: safe as argument defaults.
+extend-immutable-calls = [
+    "podfree_ml.features.FrontendConfig",
+    "podfree_ml.postprocess.PostConfig",
+    "pp.PostConfig",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    # TorchScript ONNX exporter tracing chatter
+    "ignore::torch.jit.TracerWarning",
+    "ignore::DeprecationWarning:torch.onnx",
+    "ignore:.*legacy TorchScript-based ONNX export.*",
+]

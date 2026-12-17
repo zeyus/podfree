@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "classes": [
+    "content",
+    "sponsor",
+    "selfpromo"
+  ],
+  "sample_rate": 16000,
+  "step_seconds": 0.5,
+  "samples_per_step": 8000,
+  "frames_per_step": 25,
+  "frame_seconds": 0.02,
+  "emb_dim": 78,
+  "context_steps": 0,
+  "chunk_steps": 24,
+  "window_steps": 8,
+  "lookahead_steps": 1,
+  "frontend": {
+    "n_fft": 400,
+    "hop": 320,
+    "n_mels": 64
+  },
+  "postprocess": {
+    "hi": 0.7,
+    "lo": 0.4,
+    "merge_gap": 3.0,
+    "min_len": 8.0,
+    "snap": 2.0,
+    "promo_weight": 0.5
+  }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "podfree_web"
+version = "0.1.0"
+edition = "2024"
+description = "The ad detector for browsers: podfree_core behind a small C-style interface."
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1"
+getrandom = "0.4"
+podfree_core = { path = "..", default-features = false }
+serde_json = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

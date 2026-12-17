@@ -1,0 +1,207 @@
+name: podfree_workspace
+description: Podfree monorepo (Flutter app, Rust core, Python ML pipeline). Run `melos run` to list tasks.
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+
+workspace:
+  - app
+
+dev_dependencies:
+  melos: ^8.10.2
+
+melos:
+  command:
+    run:
+      # Most scripts are plain commands; don't prompt for a package.
+      noSelect: true
+
+  scripts:
+    # ------------------------------------------------------------------
+    # ML pipeline (Python, uv project in ml/). Each step reads the previous
+    # step's output under ml/data/ (gitignored). Extra args are passed
+    # through, e.g. `melos run ml:download -- --limit 50`.
+    # ------------------------------------------------------------------
+    ml:setup:
+      description: Create/refresh the uv environment for the ML pipeline (torch on ROCm).
+      run: uv --directory ml sync
+
+    ml:test:
+      description: Run the ML pipeline unit tests.
+      run: uv --directory ml run pytest -q
+
+    ml:lint:
+      description: Lint the ML pipeline with ruff.
+      run: uv --directory ml run ruff check .
+
+    ml:sb-dump:
+      description: "Step 1: download the SponsorBlock dump (~8 GB, resumable) and convert to parquet."
+      run: uv --directory ml run podfree-ml sb-dump
+
+    ml:labels:
+      description: "Step 2: filter and merge SponsorBlock segments -> labels.parquet, videos.parquet."
+      run: uv --directory ml run podfree-ml labels
+
+    ml:channels:
+      description: List the top podcast channel candidates, to help curate ml/configs/channels.yaml.
+      run: uv --directory ml run podfree-ml select --list-channels 100
+
+    ml:rss-discover:
+      description: "Step 3: map labelled channels to podcast RSS feeds (slow, resumable)."
+      run: uv --directory ml run podfree-ml rss-discover
+
+    ml:rss-match:
+      description: "Step 4: match feed episodes to SponsorBlock-labelled videos -> rss_manifest.parquet."
+      run: uv --directory ml run podfree-ml rss-match
+
+    ml:download:
+      description: "Step 5: download matched feed audio. Same-length files become clean episodes; longer ones (inserted ads) become DAI candidates."
+      run: uv --directory ml run podfree-ml download
+
+    ml:dai-fetch:
+      description: "Step 6: second download of each DAI candidate (run it later for different ads)."
+      run: uv --directory ml run podfree-ml dai-fetch
+
+    ml:dai-align:
+      description: "Step 7: diff the two downloads -> exact labels for inserted ads (+ mapped SponsorBlock labels)."
+      run: uv --directory ml run podfree-ml dai-align
+
+    ml:adlib-search:
+      description: "Step 8: search every download for ads the DAI diff found (ad fingerprint library)."
+      run: uv --directory ml run podfree-ml adlib-search
+
+    ml:adlib-label:
+      description: "Step 9: label DAI candidates whose extra audio is fully explained by library hits."
+      run: uv --directory ml run podfree-ml adlib-label
+
+    ml:split:
+      description: "Step 10: channel-grouped train/val/test split -> splits.parquet."
+      run: uv --directory ml run podfree-ml split
+
+    ml:features:
+      description: "Step 11: decode all audio to log-mel features (GPU)."
+      run: uv --directory ml run podfree-ml features
+
+    ml:data:
+      description: Run the whole data pipeline (steps 1-9); every step is resumable and safe to rerun.
+      steps:
+        - ml:sb-dump
+        - ml:labels
+        - ml:rss-discover
+        - ml:rss-match
+        - ml:download
+        - ml:dai-fetch
+        - ml:dai-align
+        - ml:adlib-search
+        - ml:adlib-label
+        - ml:split
+        - ml:features
+
+    ml:train:
+      description: "Train the ad detector end-to-end on crops (pass args after --, e.g. -- --epochs 50)."
+      run: uv --directory ml run podfree-ml train
+
+    ml:train:seq:
+      description: "Stage 2: retrain the sequence model on whole episodes from a checkpoint (-- --init runs/e2e-tcn/best.pt)."
+      run: uv --directory ml run podfree-ml train --stage seq
+
+    ml:evaluate:
+      description: "Evaluate a checkpoint on val/test (-- runs/<name>/best.pt)."
+      run: uv --directory ml run podfree-ml evaluate
+
+    ml:baseline:
+      description: "Fit and evaluate the stats-only baseline (loudness + spectral change, no learned embedding)."
+      run: uv --directory ml run podfree-ml baseline
+
+    ml:export:
+      description: "Export a checkpoint to ONNX with parity check and install into the app (-- runs/<name>/best.pt)."
+      run: uv --directory ml run podfree-ml export --install
+
+    # ------------------------------------------------------------------
+    # Flutter app (app/)
+    # ------------------------------------------------------------------
+    analyze:
+      description: Analyze every Dart/Flutter package.
+      exec: flutter analyze .
+
+    test:
+      description: Run Flutter tests in every package that has a test directory.
+      exec:
+        command: flutter test
+        concurrency: 1
+      packageFilters:
+        dirExists: test
+
+    rust:test:
+      description: Rust core unit + golden tests (parity with the Python reference).
+      run: cd app/rust && cargo test
+
+    rust:lint:
+      description: Lint the Rust core (clippy, warnings are errors) and check formatting.
+      run: >-
+        cd app/rust && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+        && cd web && cargo fmt --check && cargo clippy -- -D warnings
+
+    rust:golden:
+      description: Regenerate the Rust golden fixtures after changing model or post-processing code.
+      run: uv --directory ml run podfree-ml golden
+
+    rust:bench:
+      description: >-
+        Time on-device analysis of an audio file with the bundled model
+        (melos run rust:bench -- /path/to/episode.mp3).
+      run: cd app/rust && cargo run --release --example bench -- ../assets/models
+
+    rust:gen:
+      description: Regenerate the Dart bindings after changing app/rust/src/api.
+      run: cd app && flutter_rust_bridge_codegen generate
+
+    app:licenses:
+      description: Regenerate the Rust crates' licenses for the app's license page (needs cargo-about).
+      run: cd app/rust && cargo about generate --format json | python3 ../tool/rust_licenses.py > ../assets/licenses/rust.json
+
+    app:gen:
+      description: Regenerate drift database code (after changing app/lib/data/database.dart).
+      run: cd app && dart run build_runner build
+
+    app:linux:
+      description: Run the app on Linux desktop (interactive, hot reload).
+      run: cd app && flutter run -d linux
+      stdio: inherit
+
+    app:android:
+      description: Run the app on a connected Android device/emulator (interactive).
+      run: cd app && flutter run -d android
+      stdio: inherit
+
+    app:web:detector:
+      description: Build the web version's ad detector (Rust to WebAssembly) into app/web/detector. Needed once, and after changing app/rust or the model.
+      run: python3 app/tool/web_detector.py
+
+    app:web:build:
+      description: Build the web version into app/build/web (any static host; https).
+      steps:
+        - app:web:detector
+        - app:web:flutter
+
+    app:web:flutter:
+      description: The Flutter part of app:web:build. Serves the engine from the site itself, not from a CDN.
+      run: cd app && flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+
+    app:web:serve:
+      description: Serve the last app:web:build at http://localhost:8787.
+      run: python3 -m http.server 8787 --bind 127.0.0.1 --directory app/build/web
+
+    # ------------------------------------------------------------------
+    # Everything
+    # ------------------------------------------------------------------
+    check:
+      description: Lint and test everything (ML pipeline and app).
+      steps:
+        - ml:lint
+        - ml:test
+        - rust:lint
+        - rust:test
+        - analyze
+        - test

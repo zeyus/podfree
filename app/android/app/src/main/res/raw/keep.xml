@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- audio_service looks its notification / lock-screen button icons up by name
+     (getIdentifier), so release resource shrinking would strip them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/audio_service_*,@drawable/pf_*,@mipmap/ic_launcher" />

@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  # Not tags: release.yml reuses (or starts) the run of the tagged commit.
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App (format, analyze, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      # The app's build hook compiles the Rust core, for the tests too.
+      - name: Install the Rust toolchain
+        working-directory: app/rust
+        run: rustup toolchain install
+      - uses: actions/cache@v5
+        with:
+          path: |
+            .dart_tool/hooks_runner
+            ~/.cargo/registry
+          key: hooks-${{ runner.os }}-${{ hashFiles('app/rust/Cargo.lock', 'app/rust/rust-toolchain.toml', 'pubspec.lock') }}
+      - run: flutter pub get
+      - run: dart format --output none --set-exit-if-changed app/lib app/test
+      - name: Analyze
+        working-directory: app
+        run: flutter analyze
+      - name: Test
+        working-directory: app
+        run: flutter test
+
+  rust:
+    name: Rust core (lint, parity tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the Rust toolchain
+        working-directory: app/rust
+        run: |
+          rustup toolchain install
+          rustup component add clippy rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            app/rust
+            app/rust/web
+      - name: Format and clippy
+        working-directory: app/rust
+        run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - name: Format and clippy (browser build)
+        working-directory: app/rust/web
+        run: cargo fmt --check && cargo clippy --locked -- -D warnings
+      - name: Test
+        working-directory: app/rust
+        run: cargo test --locked
+
+  # 32-bit phones (and browsers) overflow where 64-bit doesn't: the model once
+  # failed to load there while every other test passed.
+  rust-32bit:
+    name: Rust core on 32-bit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - name: Install the Rust toolchain
+        working-directory: app/rust
+        run: |
+          rustup toolchain install
+          rustup target add i686-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/rust
+      - name: Test
+        working-directory: app/rust
+        run: cargo test --locked --target i686-unknown-linux-gnu
+
+  # Catches code that can't be compiled for the web (dart:ffi, say). Without the
+  # ad detector, which release builds add (tool/web_detector.py).
+  web:
+    name: Web build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build
+        working-directory: app
+        run: flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+
+  # The tests need torch for ROCm (many GB), so they stay local: melos run ml:test.
+  # What the app relies on, parity with the Python reference, is in the rust job.
+  ml:
+    name: ML pipeline (lint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Ruff
+        working-directory: ml
+        run: |
+          RUFF="$(sed -n '/^name = "ruff"$/{n;s/^version = "\(.*\)"$/\1/p}' uv.lock)"
+          uvx "ruff@$RUFF" check .
