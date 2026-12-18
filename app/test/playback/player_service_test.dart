@@ -12,6 +12,7 @@ import 'package:podfree/domain/ad_marks.dart';
 import 'package:podfree/domain/control_buttons.dart';
 import 'package:podfree/domain/models.dart';
 import 'package:podfree/domain/podcast_prefs.dart';
+import 'package:podfree/domain/tracker_links.dart';
 import 'package:podfree/playback/audio_handler.dart';
 import 'package:podfree/playback/player_service.dart';
 import 'package:podfree/settings/app_settings.dart';
@@ -222,6 +223,49 @@ void main() {
       expect(service.current!.duration, const Duration(minutes: 3));
     },
   );
+
+  test('a link through counting services is tried without them', () async {
+    const counted = 'https://count.example/e/AB12/cdn.example/d.mp3';
+    const direct = 'https://cdn.example/d.mp3';
+    await db.upsertEpisodes([
+      const Episode(guid: 'd', feedUrl: feed, title: 'd', audioUrl: counted),
+    ]);
+    final d = (await db.episode(feed, 'd'))!.toEpisode();
+    final tried = <String>[];
+    void failing(Set<String> fail) => onLoad((url) async {
+      tried.add(url);
+      if (fail.contains(url)) throw PlayerException(0, 'blocked', 0);
+      return length;
+    });
+    Future<List<String>> attempts(Future<void> Function() go) async {
+      tried.clear();
+      await go();
+      await settle();
+      return List.of(tried);
+    }
+
+    // Blocked: it plays from the host.
+    failing({counted});
+    expect(await attempts(() => service.playEpisode(d)), [counted, direct]);
+    expect(service.failure.value, isNull);
+    expect(playingGuid(), 'd');
+    // ...which it keeps using.
+    expect(await attempts(() => service.playEpisode(d)), [direct]);
+
+    // Neither works: it says so, and trying again starts from the first.
+    failing({counted, direct});
+    expect(await attempts(() => service.playEpisode(d)), [direct]);
+    expect(service.failure.value!.episode.guid, 'd');
+    expect(await attempts(service.handler.play), [counted, direct]);
+    expect(service.failure.value!.episode.guid, 'd');
+
+    await settings.setTrackerLinks(TrackerLinks.never);
+    expect(await attempts(() => service.playEpisode(d)), [counted]);
+    await settings.setTrackerLinks(TrackerLinks.always);
+    failing({direct});
+    expect(await attempts(() => service.playEpisode(d)), [direct, counted]);
+    expect(service.failure.value, isNull);
+  });
 
   test("what can't be played says so, stays, and play tries again", () async {
     onLoad((_) async => throw PlayerException(4, 'no', 0));

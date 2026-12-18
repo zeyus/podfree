@@ -12,6 +12,7 @@ import '../domain/loudness.dart';
 import '../domain/control_buttons.dart';
 import '../domain/models.dart';
 import '../domain/podcast_prefs.dart';
+import '../domain/tracker_links.dart';
 import '../platform/browser.dart';
 import '../platform/local_files.dart';
 import '../settings/app_settings.dart';
@@ -129,6 +130,19 @@ class PlayerService implements MediaLibrary {
 
   /// Counts calls of [playEpisode]: only the latest one goes through.
   int _loads = 0;
+
+  /// Whether the last [playEpisode] was asked to play, for trying again.
+  bool _playAsked = false;
+
+  /// Per episode, the address being streamed when it isn't the first one to
+  /// try ([linksToTry]); forgotten when none worked.
+  final _links = <(String, String), String>{};
+
+  String _linkFor(Episode e) {
+    final links = linksToTry(e.audioUrl, settings.trackerLinks);
+    final chosen = _links[(e.feedUrl, e.guid)];
+    return chosen != null && links.contains(chosen) ? chosen : links.first;
+  }
 
   /// [current] is being loaded: until it has, the player's position, length
   /// and state can still be the previous episode's.
@@ -285,6 +299,7 @@ class PlayerService implements MediaLibrary {
   /// stays so, with the reason in [failure]; pressing play tries again.
   Future<void> playEpisode(Episode episode, {bool play = true}) async {
     final load = ++_loads;
+    _playAsked = play;
     await _savePosition();
     await _endSession();
     final key = (episode.feedUrl, episode.guid);
@@ -333,7 +348,7 @@ class PlayerService implements MediaLibrary {
     try {
       final source = ep.localPath != null
           ? await localFileUri(ep.localPath!)
-          : loadable(Uri.parse(ep.audioUrl));
+          : loadable(Uri.parse(_linkFor(ep)));
       if (load != _loads) return;
       final duration = await handler.load(
         item,
@@ -378,6 +393,20 @@ class PlayerService implements MediaLibrary {
   void _failed(Object error) {
     final ep = _current?.episode;
     if (ep == null || failure.value != null) return;
+    final key = (ep.feedUrl, ep.guid);
+    if (ep.localPath == null) {
+      final links = linksToTry(ep.audioUrl, settings.trackerLinks);
+      final i = links.indexOf(_linkFor(ep));
+      if (i + 1 < links.length) {
+        debugPrint(
+          'Could not play "${ep.title}" ($error), trying its other address',
+        );
+        _links[key] = links[i + 1];
+        unawaited(playEpisode(ep, play: _playAsked || player.playing));
+        return;
+      }
+      _links.remove(key); // the next try starts from the first again
+    }
     debugPrint('Could not play "${ep.title}" ($error)');
     failure.value = PlaybackFailure(ep);
     handler.retry = () => playEpisode(ep);

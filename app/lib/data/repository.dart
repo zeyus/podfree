@@ -7,7 +7,7 @@ import '../domain/models.dart';
 import '../platform/background.dart';
 import '../platform/browser.dart';
 import 'database.dart';
-import 'itunes_search.dart';
+import 'podcast_search.dart';
 import 'rss_parser.dart';
 
 /// What a feed fetch changed.
@@ -33,13 +33,13 @@ class PodcastRepository {
   PodcastRepository({
     required this.db,
     required http.Client client,
-    ItunesSearch? search,
+    PodcastSearch? search,
   }) : _client = client,
-       search = search ?? ItunesSearch(client);
+       search = search ?? PodcastSearch(client);
 
   final AppDatabase db;
   final http.Client _client;
-  final ItunesSearch search;
+  final PodcastSearch search;
 
   /// Follows a podcast (fetches and stores its feed).
   Future<Podcast> subscribe(String feedUrl, {String? artworkFallback}) async =>

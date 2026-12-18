@@ -2,6 +2,11 @@
 
 Each release (a `v<version>` tag) needs a section here: it becomes the release notes.
 
+## 0.6.1
+
+- When an episode won't play or download via a tracker, Podfree now tries to reach the host directly. In the web version this also lets more episodes be downloaded. Configurable in settings.
+- Choose which directory podcast search uses iTunes (default), fyyd, gpodder.net, or Podcast Index (key needed).
+
 ## 0.6.0
 
 - Back up your podcasts, queue, listening progress, ad marks and settings to a file, and restore it after reinstalling or on another device (Settings → Backup). You choose what to take from a backup; it's added to what you have.

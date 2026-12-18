@@ -5,6 +5,7 @@ import 'dart:js_interop_unsafe';
 import 'package:web/web.dart' as web;
 
 import '../domain/models.dart';
+import '../domain/tracker_links.dart';
 import '../platform/browser.dart';
 import '../platform/local_files_web.dart';
 import 'database.dart';
@@ -19,8 +20,13 @@ class DownloadService {
     this._db, {
     this.onDownloaded,
     int Function()? perServer,
+    TrackerLinks Function()? trackerLinks,
     this.background = false,
-  }) : _limit = HostLimiter(perServer ?? () => 2);
+  }) : _limit = HostLimiter(perServer ?? () => 2),
+       _trackerLinks = trackerLinks ?? (() => TrackerLinks.ifNeeded);
+
+  /// Which addresses to try, in order ([linksToTry]).
+  final TrackerLinks Function() _trackerLinks;
 
   /// Unused: there's no closed-app refresh on the web.
   final bool background;
@@ -83,7 +89,8 @@ class DownloadService {
     _cancelled.remove(k);
     _titles[k] = e.title;
     _emit(k, 0); // shows as waiting until its server has a free slot
-    final url = loadable(Uri.parse(e.audioUrl));
+    final links = linksToTry(e.audioUrl, _trackerLinks());
+    final url = loadable(Uri.parse(links.first));
     await _limit.acquire(url.host);
     if (_cancelled.remove(k)) {
       _limit.release(url.host);
@@ -92,7 +99,17 @@ class DownloadService {
     final abort = _aborts[k] = web.AbortController();
     try {
       final path = '/episodes/${episodeFileName(e)}';
-      await _store(url, path, abort, (p) => _emit(k, p));
+      for (final (i, link) in links.indexed) {
+        try {
+          await _store(loadable(Uri.parse(link)), path, abort, (p) {
+            _emit(k, p);
+          });
+          break;
+        } on Object {
+          // From the other address, unless stopped or there's none.
+          if (abort.signal.aborted || i + 1 == links.length) rethrow;
+        }
+      }
       await _db.setLocalPath(e.feedUrl, e.guid, path);
       final row = await _db.episode(e.feedUrl, e.guid);
       if (row != null) onDownloaded?.call(row.toEpisode());

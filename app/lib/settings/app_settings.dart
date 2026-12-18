@@ -7,6 +7,9 @@ import '../domain/models.dart';
 import '../domain/control_buttons.dart';
 import '../domain/list_order.dart';
 import '../domain/duck_behavior.dart';
+import '../domain/tracker_links.dart';
+import '../domain/search_directory.dart';
+import '../data/podcast_search.dart' show PodcastIndexKey;
 import '../domain/podcast_prefs.dart';
 import '../domain/tab_layout.dart';
 
@@ -59,9 +62,13 @@ class AppSettings implements PodcastDefaults {
   static const _wifiOnly = 'downloads.wifiOnly';
   static const _queueDownloads = 'downloads.addToQueue';
   static const _perServer = 'downloads.perServer';
+  static const _trackerLinks = 'downloads.trackerLinks';
   static const _newEpisodes = 'feeds.newEpisodes';
   static const _refreshMinutes = 'feeds.refreshMinutes';
   static const _refreshClosed = 'feeds.refreshInBackground';
+  static const _searchDirectory = 'feeds.searchDirectory';
+  static const _indexKey = 'feeds.podcastIndexKey';
+  static const _indexSecret = 'feeds.podcastIndexSecret';
   static const _syncServer = 'sync.server';
   static const _syncUser = 'sync.username';
   static const _syncPassword = 'sync.password';
@@ -170,6 +177,11 @@ class AppSettings implements PodcastDefaults {
           defaultValue: 2,
           validator: (v) => v >= 1 && v <= 10,
         ),
+        StringSetting(
+          key: 'trackerLinks',
+          defaultValue: TrackerLinks.ifNeeded.name,
+          validator: _nameOf(TrackerLinks.values),
+        ),
       ]),
       group('feeds', [
         BoolSetting(key: 'refreshInBackground', defaultValue: true),
@@ -183,6 +195,13 @@ class AppSettings implements PodcastDefaults {
           defaultValue: 60,
           validator: (v) => v >= 0 && v <= 24 * 60,
         ),
+        StringSetting(
+          key: 'searchDirectory',
+          defaultValue: SearchDirectory.itunes.name,
+          validator: _nameOf(SearchDirectory.values),
+        ),
+        StringSetting(key: 'podcastIndexKey', defaultValue: ''),
+        StringSetting(key: 'podcastIndexSecret', defaultValue: ''),
       ]),
       group('sync', [
         StringSetting(key: 'server', defaultValue: ''),
@@ -274,6 +293,9 @@ class AppSettings implements PodcastDefaults {
   static bool _notBackedUp(String key) =>
       key.startsWith('sync.') ||
       const {
+        // Someone's own key: not for everyone the file is given to.
+        _indexKey,
+        _indexSecret,
         _version,
         _failuresRetriedFor,
         _lastEpisode,
@@ -471,6 +493,12 @@ class AppSettings implements PodcastDefaults {
 
   /// Downloads at once from one server.
   int get downloadsPerServer => _s.getInt(_perServer);
+
+  /// Whether episodes are fetched straight from their podcast's host.
+  TrackerLinks get trackerLinks =>
+      TrackerLinks.parse(_s.getString(_trackerLinks));
+  Future<void> setTrackerLinks(TrackerLinks t) =>
+      _s.setString(_trackerLinks, t.name);
   Future<void> setDownloadsPerServer(int n) => _s.setInt(_perServer, n);
 
   // ---- feeds --------------------------------------------------------------
@@ -488,6 +516,24 @@ class AppSettings implements PodcastDefaults {
   Future<void> setRefreshInBackground(bool v) => _s.setBool(_refreshClosed, v);
 
   Duration get refreshInterval => Duration(minutes: _s.getInt(_refreshMinutes));
+
+  /// Where podcast search looks.
+  SearchDirectory get searchDirectory =>
+      SearchDirectory.parse(_s.getString(_searchDirectory));
+  Future<void> setSearchDirectory(SearchDirectory d) =>
+      _s.setString(_searchDirectory, d.name);
+
+  /// The listener's own Podcast Index key, or null if not given.
+  PodcastIndexKey? get podcastIndexKey {
+    final key = _s.getString(_indexKey), secret = _s.getString(_indexSecret);
+    return key.isEmpty || secret.isEmpty ? null : (key: key, secret: secret);
+  }
+
+  Future<void> setPodcastIndexKey(PodcastIndexKey? k) async {
+    await _s.setString(_indexKey, k?.key.trim() ?? '');
+    await _s.setString(_indexSecret, k?.secret.trim() ?? '');
+  }
+
   Future<void> setRefreshInterval(Duration d) =>
       _s.setInt(_refreshMinutes, d.inMinutes);
 

@@ -77,6 +77,7 @@ Future<void> main() async {
     db,
     onDownloaded: analysis.enqueue,
     perServer: () => settings.downloadsPerServer,
+    trackerLinks: () => settings.trackerLinks,
   );
   // Downloads that finished while the app was closed.
   unawaited(

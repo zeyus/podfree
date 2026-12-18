@@ -99,6 +99,7 @@ Future<void> refreshInBackground({
           db,
           background: true,
           perServer: () => settings.downloadsPerServer,
+          trackerLinks: () => settings.trackerLinks,
         ),
     settings: settings,
   );

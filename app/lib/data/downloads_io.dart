@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:background_downloader/background_downloader.dart';
 
 import '../domain/models.dart';
+import '../domain/tracker_links.dart';
 import 'database.dart';
 import 'download_shared.dart';
 
@@ -18,8 +19,13 @@ class DownloadService {
     this._db, {
     this.onDownloaded,
     int Function()? perServer,
+    TrackerLinks Function()? trackerLinks,
     this.background = false,
-  }) : _limit = HostLimiter(perServer ?? () => 2);
+  }) : _limit = HostLimiter(perServer ?? () => 2),
+       _trackerLinks = trackerLinks ?? (() => TrackerLinks.ifNeeded);
+
+  /// Which addresses to try, in order ([linksToTry]).
+  final TrackerLinks Function() _trackerLinks;
 
   final bool background;
 
@@ -65,23 +71,26 @@ class DownloadService {
     _controller.add(current);
   }
 
-  /// Downloads [e]. With [wifiOnly], the download waits for an unmetered
-  /// network (where the platform can tell).
-  static DownloadTask _task(Episode e, {required bool wifiOnly}) =>
-      DownloadTask(
-        url: e.audioUrl,
-        filename: episodeFileName(e),
-        directory: 'episodes',
-        baseDirectory: BaseDirectory.applicationSupport,
-        updates: Updates.statusAndProgress,
-        retries: 3,
-        allowPause: true,
-        requiresWiFi: wifiOnly,
-        displayName: e.title,
-        group: group,
-        // Which episode, for downloads that finish while the app is closed.
-        metaData: key(e),
-      );
+  /// Downloads [e] from [url]. With [wifiOnly], the download waits for an
+  /// unmetered network (where the platform can tell).
+  static DownloadTask _task(
+    Episode e, {
+    required String url,
+    required bool wifiOnly,
+  }) => DownloadTask(
+    url: url,
+    filename: episodeFileName(e),
+    directory: 'episodes',
+    baseDirectory: BaseDirectory.applicationSupport,
+    updates: Updates.statusAndProgress,
+    retries: 3,
+    allowPause: true,
+    requiresWiFi: wifiOnly,
+    displayName: e.title,
+    group: group,
+    // Which episode, for downloads that finish while the app is closed.
+    metaData: key(e),
+  );
 
   static const group = 'episodes';
 
@@ -106,6 +115,31 @@ class DownloadService {
       await _onUpdate(TaskStatusUpdate(r.task, TaskStatus.complete));
       await d.database.deleteRecordWithId(r.taskId);
     }
+    // Failed ones, which may work from another address.
+    for (final status in [TaskStatus.failed, TaskStatus.notFound]) {
+      for (final r in await d.database.allRecordsWithStatus(
+        status,
+        group: group,
+      )) {
+        await d.database.deleteRecordWithId(r.taskId);
+        await _tryNext(r.task);
+      }
+    }
+  }
+
+  /// A download the app didn't wait for (an automatic one, perhaps while it
+  /// was closed) failed: starts it again from the next address, if any.
+  Future<void> _tryNext(Task task) async {
+    final k = task.metaData, at = k.indexOf('\n');
+    if (at < 0 || _progress.containsKey(k)) return;
+    final row = await _db.episode(k.substring(0, at), k.substring(at + 1));
+    if (row == null || row.localPath != null) return;
+    final links = linksToTry(row.audioUrl, _trackerLinks());
+    final i = links.indexOf(task.url);
+    if (i < 0 || i + 1 >= links.length) return;
+    await FileDownloader().enqueue(
+      _task(row.toEpisode(), url: links[i + 1], wifiOnly: task.requiresWiFi),
+    );
   }
 
   StreamSubscription<TaskUpdate>? _updates;
@@ -135,6 +169,9 @@ class DownloadService {
       case TaskStatusUpdate(:final status) when status.isFinalState:
         _forget(k);
         _controller.add(current);
+        if (status case TaskStatus.failed || TaskStatus.notFound) {
+          await _tryNext(u.task);
+        }
       default:
     }
   }
@@ -160,12 +197,15 @@ class DownloadService {
   Future<void> download(Episode e, {bool wifiOnly = false}) async {
     final k = key(e);
     if (_progress.containsKey(k)) return;
-    final task = _task(e, wifiOnly: wifiOnly);
+    final links = linksToTry(e.audioUrl, _trackerLinks());
     if (background) {
-      // Recorded, so the app finds it even if it missed the news.
+      // Recorded, so the app finds it even if it missed the news (and can
+      // try the next address if it failed).
       _tracking ??= FileDownloader().trackTasksInGroup(group);
       await _tracking;
-      await FileDownloader().enqueue(task);
+      await FileDownloader().enqueue(
+        _task(e, url: links.first, wifiOnly: wifiOnly),
+      );
       return;
     }
     _cancelled.remove(k);
@@ -177,17 +217,21 @@ class DownloadService {
       _limit.release(host);
       return;
     }
-    _tasks[k] = task;
     try {
-      final result = await FileDownloader().download(
-        task,
-        onProgress: (p) => _emit(k, p.clamp(0, 1)),
-      );
-      if (result.status == TaskStatus.complete) {
-        await _db.setLocalPath(e.feedUrl, e.guid, await task.filePath());
-        final row = await _db.episode(e.feedUrl, e.guid);
-        if (row != null) onDownloaded?.call(row.toEpisode());
-      } else if (result.status != TaskStatus.canceled) {
+      for (final (i, url) in links.indexed) {
+        final task = _tasks[k] = _task(e, url: url, wifiOnly: wifiOnly);
+        final result = await FileDownloader().download(
+          task,
+          onProgress: (p) => _emit(k, p.clamp(0, 1)),
+        );
+        if (result.status == TaskStatus.complete) {
+          await _db.setLocalPath(e.feedUrl, e.guid, await task.filePath());
+          final row = await _db.episode(e.feedUrl, e.guid);
+          if (row != null) onDownloaded?.call(row.toEpisode());
+          return;
+        }
+        if (result.status == TaskStatus.canceled) return;
+        if (i + 1 < links.length) continue; // from the other address
         throw HttpException(
           'Download ${result.status.name}: ${result.exception?.description ?? ''}',
         );

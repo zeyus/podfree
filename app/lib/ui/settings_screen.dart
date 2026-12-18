@@ -1,12 +1,16 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../background/background_refresh.dart';
 import '../data/artwork_cache.dart';
+import '../data/podcast_search.dart' show PodcastIndexKey;
 import '../domain/appearance.dart';
 import '../domain/duck_behavior.dart';
 import '../domain/models.dart';
 import '../domain/podcast_prefs.dart';
+import '../domain/search_directory.dart';
+import '../domain/tracker_links.dart';
 import '../settings/app_settings.dart';
 import '../state/providers.dart';
 import 'about_screen.dart';
@@ -227,14 +231,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               setState(() {});
             },
           ),
+          _ChoiceTile<SearchDirectory>(
+            icon: Icons.travel_explore,
+            title: 'Podcast search',
+            subtitle: 'Choose your preferred podcast directory',
+            value: settings.searchDirectory,
+            // Podcast Index too once chosen here, so its key can be added.
+            options: SearchDirectory.usable(web: kIsWeb, hasIndexKey: true),
+            label: (d) => '${d.label} · ${d.about}',
+            onChanged: (d) async {
+              await settings.setSearchDirectory(d);
+              setState(() {});
+              if (d == SearchDirectory.podcastIndex &&
+                  settings.podcastIndexKey == null &&
+                  context.mounted) {
+                await _editIndexKey(context, settings);
+                setState(() {});
+              }
+            },
+          ),
+          if (settings.searchDirectory == SearchDirectory.podcastIndex &&
+              !kIsWeb)
+            ListTile(
+              leading: const Icon(Icons.key_outlined),
+              title: const Text('Your Podcast Index key'),
+              subtitle: Text(
+                settings.podcastIndexKey == null
+                    ? 'Needed to search with Podcast Index'
+                    : 'Added · not in backups',
+              ),
+              onTap: () async {
+                await _editIndexKey(context, settings);
+                setState(() {});
+              },
+            ),
           const Divider(height: 32),
           const _Section('Backup'),
           ListTile(
             leading: const Icon(Icons.save_alt),
             title: const Text('Back up'),
-            subtitle: const Text(
-              'Podcasts, queue, progress and settings, in a file',
-            ),
+            subtitle: const Text('Podcasts, queue, progress and settings.'),
             onTap: () => exportBackupFlow(context, ref),
           ),
           ListTile(
@@ -332,6 +368,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             label: (n) => '$n',
             onChanged: settings.setDownloadsPerServer,
           ),
+          _ChoiceTile<TrackerLinks>(
+            icon: Icons.alt_route,
+            title: 'Tracking links',
+            subtitle:
+                'Many episode links go through services that count '
+                "listeners before reaching the podcast's host. Going "
+                'straight to the host helps if an ad-blocker prevents access '
+                'to those services. The host still counts your download, '
+                "but those services don't, and shows use their numbers for "
+                'rankings and advertising.',
+            value: settings.trackerLinks,
+            options: TrackerLinks.values,
+            label: (t) => t.label,
+            onChanged: settings.setTrackerLinks,
+          ),
           SwitchListTile(
             secondary: const Icon(Icons.wifi),
             title: const Text('Automatic downloads on Wi-Fi only'),
@@ -402,7 +453,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             secondary: const Icon(Icons.developer_mode_outlined),
             title: const Text('Show advanced options'),
             subtitle: const Text(
-              'Episode and podcast information in their menus: feed and '
+              'Extra episode and podcast information. Feed and '
               'file addresses, ids, ad detection details',
             ),
             value: settings.showAdvanced,
@@ -735,6 +786,75 @@ class _HueDialogState extends State<_HueDialog> {
       FilledButton(
         onPressed: () => Navigator.of(context).pop(_color),
         child: const Text('Use'),
+      ),
+    ],
+  );
+}
+
+/// Asks for a Podcast Index key and secret; empty fields remove them.
+Future<void> _editIndexKey(BuildContext context, AppSettings settings) async {
+  final k = await showDialog<PodcastIndexKey>(
+    context: context,
+    builder: (_) => _IndexKeyDialog(settings.podcastIndexKey),
+  );
+  if (k == null) return; // cancelled
+  await settings.setPodcastIndexKey(
+    k.key.trim().isEmpty || k.secret.trim().isEmpty ? null : k,
+  );
+}
+
+class _IndexKeyDialog extends StatefulWidget {
+  const _IndexKeyDialog(this.old);
+  final PodcastIndexKey? old;
+
+  @override
+  State<_IndexKeyDialog> createState() => _IndexKeyDialogState();
+}
+
+class _IndexKeyDialogState extends State<_IndexKeyDialog> {
+  late final _key = TextEditingController(text: widget.old?.key);
+  late final _secret = TextEditingController(text: widget.old?.secret);
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _secret.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Podcast Index key'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Get a free key and secret at api.podcastindex.org. They stay on '
+          'this device, and are not put in backups.',
+        ),
+        TextField(
+          controller: _key,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: 'API key'),
+        ),
+        TextField(
+          controller: _secret,
+          autocorrect: false,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'API secret'),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () =>
+            Navigator.of(context).pop((key: _key.text, secret: _secret.text)),
+        child: const Text('Save'),
       ),
     ],
   );
