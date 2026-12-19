@@ -1,7 +1,7 @@
 name: podfree
 description: "Ad-free podcast experience"
 publish_to: 'none'
-version: 0.6.1+8
+version: 0.6.2+9
 
 environment:
   sdk: ^3.14.3

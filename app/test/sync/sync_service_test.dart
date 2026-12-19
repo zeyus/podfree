@@ -126,6 +126,7 @@ void main() {
   const a = 'https://a.example/rss', b = 'https://b.example/rss';
   late FakeServer server;
   late AppDatabase db;
+  late _Downloads downloads;
   late AppSettings settings;
   late Subscriptions subs;
   late SyncService sync;
@@ -136,7 +137,7 @@ void main() {
     server = FakeServer();
     db = AppDatabase(NativeDatabase.memory());
     settings = await AppSettings.load(testing: true);
-    final downloads = _Downloads();
+    downloads = _Downloads();
     when(() => downloads.delete(any())).thenAnswer((_) async {});
     final client = MockClient(server.handle);
     subs = Subscriptions(
@@ -153,7 +154,7 @@ void main() {
       subscriptions: subs,
       recorder: recorder,
       client: () => client,
-    );
+    )..onPlayed = actions.playedAlready;
     await settings.setSyncAccount(
       const SyncAccount('sync.example', 'me', 'secret'),
     );
@@ -256,6 +257,34 @@ void main() {
     // Our own action coming back doesn't change anything.
     await sync.sync();
     expect((await db.episode(a, 'g2'))!.played, isFalse);
+  });
+
+  test('finished on another device: the download goes, once', () async {
+    server.serverAdd(a);
+    await sync.sync();
+    await settings.setDeletePlayed(true);
+    await db.setLocalPath(a, 'g2', '/e2.mp3');
+    await db.enqueue([(a, 'g1'), (a, 'g2')]);
+    void finished() => server.actions.add((
+      ++server.ts,
+      {
+        'podcast': a,
+        'episode': 'https://a.example/e2.mp3',
+        'action': 'play',
+        'position': 2990,
+        'total': 3000,
+        'timestamp': '2026-12-15T10:00:00',
+        'device': 'phone',
+      },
+    ));
+    finished();
+    await sync.sync();
+    verify(() => downloads.delete(any())).called(1);
+    expect(await db.queueKeys(), [(a, 'g1')]);
+    // Downloaded again, to hear it again: the server saying so again is no news.
+    finished();
+    await sync.sync();
+    verifyNever(() => downloads.delete(any()));
   });
 
   test('unsent local changes win over the server', () async {

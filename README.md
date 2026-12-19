@@ -39,6 +39,7 @@ A podcast player that works wherever you are. It uses a machine learning model t
 - Back up and restore everything (podcasts, queue, progress, settings), also on another device or in the web version
 - Connect to your gpodder compatible service to synchronize your subscriptions and playback progress
 - No trackers / analytics / ads (this applies to the application, the podcasts are fetched from external servers, and as such might contain ads or trackers)
+- Automatic updates on Android (can be turned off, may not work after 2027, we will see)
 - Cross-platform: Linux, Windows, macOS, Android. iOS is possible, but you would need to build it yourself for the moment
 
 
@@ -83,6 +84,7 @@ When it gets one wrong, you can undo the skip, mark something as "not an ad", ad
 ### Privacy and performance
 
 - Everything runs on your device. No audio is uploaded, and the app doesn't look anything up in SponsorBlock; that was only used for training.
+- On Android, the app asks GitHub once a day whether there's a new version. You can turn that off in the settings.
 - Episodes need to be downloaded for ads to be found, streamed episodes are played as they are.
 - Each download is analysed once. A 43 minute episode takes about 8 seconds on a desktop computer (about 15 seconds in a browser), and it will take longer on a phone.
 

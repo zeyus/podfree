@@ -117,6 +117,9 @@ class SyncService {
   /// The episode loaded in the player; the server never moves it.
   EpisodeKey? Function() playing = () => null;
 
+  /// Told which episodes another device finished.
+  Future<void> Function(List<EpisodeKey>) onPlayed = (_) async {};
+
   Future<SyncReport>? _running;
   Timer? _timer, _debounce;
 
@@ -286,11 +289,14 @@ class SyncService {
             final pos = a.position ?? 0;
             final total = a.total ?? 0;
             final done = total > 0 && pos >= total - 15;
+            final news = done && !((await db.episode(key.$1, key.$2))!.played);
             await db.applyRemoteState(
               key,
               played: done,
               positionMs: pos * 1000,
             );
+            // (Not again for one that was downloaded to hear it again.)
+            if (news) await onPlayed([key]);
           case 'new':
             await db.applyRemoteState(key, played: false, positionMs: 0);
         }

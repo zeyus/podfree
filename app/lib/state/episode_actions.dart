@@ -29,6 +29,22 @@ class EpisodeActions {
   /// The episode loaded in the player; its file is never deleted from under it.
   EpisodeKey? Function() playing = () => null;
 
+  /// Played (to the end, or marked so) while in the player: the rest of the
+  /// rules wait until it leaves it ([leftPlayer]).
+  final _doneInPlayer = <EpisodeKey>{};
+
+  /// The player got to the end of [k], more or less.
+  void finishedInPlayer(EpisodeKey k) => _doneInPlayer.add(k);
+
+  /// The player has loaded something else than [k], so its file can go.
+  Future<void> leftPlayer(EpisodeKey k) async {
+    if (!_doneInPlayer.remove(k)) return;
+    // Unless that was undone.
+    if ((await db.episode(k.$1, k.$2))?.played ?? false) {
+      await playedAlready([k]);
+    }
+  }
+
   /// Runs [action] on [keys] and returns a function that puts their played /
   /// New / position state and the queue back as they were (downloads aren't
   /// restored).
@@ -67,7 +83,19 @@ class EpisodeActions {
       if (played) await db.dequeue(all);
     });
     await recorder?.marked(all, played: played);
+    final now = playing();
+    if (all.contains(now)) {
+      played ? _doneInPlayer.add(now!) : _doneInPlayer.remove(now);
+    }
     if (played && settings.deletePlayed) await _deleteDownloads(all);
+  }
+
+  /// The rules for episodes that are stored as played already, e.g. because
+  /// another device said so.
+  Future<void> playedAlready(Iterable<EpisodeKey> keys) async {
+    final all = keys.toList();
+    await db.dequeue(all);
+    if (settings.deletePlayed) await _deleteDownloads(all);
   }
 
   /// Out of the "New" inbox, without changing anything else.

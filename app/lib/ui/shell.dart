@@ -13,6 +13,7 @@ import 'player_screen.dart';
 import 'podcast_screen.dart';
 import 'queue_screen.dart';
 import 'settings_screen.dart';
+import 'update_ui.dart';
 
 extension on AppTab {
   Widget root() => switch (this) {
@@ -319,6 +320,7 @@ class _TabIcon extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final icon = Icon(selected ? tab.selectedIcon : tab.icon);
+    if (tab == AppTab.settings) return UpdateDot(child: icon);
     if (tab != AppTab.inbox && tab != AppTab.queue) return icon;
     final counts = ref.watch(settingsProvider).tabs.value.counts;
     if (!counts) return icon;
@@ -331,14 +333,17 @@ class _TabIcon extends ConsumerWidget {
   }
 }
 
-/// "More", with a dot when a hidden tab has episodes waiting.
+/// "More", with a dot when a hidden tab has episodes waiting, or an update.
 class _MoreIcon extends ConsumerWidget {
   const _MoreIcon(this.more);
   final List<AppTab> more;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    const icon = Icon(Icons.more_horiz);
+    const dots = Icon(Icons.more_horiz);
+    final icon = more.contains(AppTab.settings)
+        ? const UpdateDot(child: dots)
+        : dots;
     if (!ref.watch(settingsProvider).tabs.value.counts) return icon;
     final any = more.any((t) => ref.watch(tabCountProvider(t)) > 0);
     return Badge(isLabelVisible: any, child: icon);

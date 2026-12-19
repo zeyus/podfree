@@ -8,7 +8,9 @@ import '../domain/appearance.dart';
 import '../playback/player_service.dart';
 import '../playback/skip_controller.dart';
 import '../state/providers.dart';
+import '../update/updater.dart';
 import 'shell.dart';
+import 'update_ui.dart';
 import 'widgets.dart';
 
 class PodfreeApp extends ConsumerStatefulWidget {
@@ -20,9 +22,11 @@ class PodfreeApp extends ConsumerStatefulWidget {
 
 class _PodfreeAppState extends ConsumerState<PodfreeApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final _navigator = GlobalKey<NavigatorState>();
   StreamSubscription<SkipEvent>? _skips;
   StreamSubscription<NowPlaying?>? _episodes;
   late final PlayerService _service = ref.read(playerServiceProvider);
+  late final Updater? _updater = ref.read(updaterProvider);
 
   /// The episode a "Skipped" or "Couldn't play" bar is showing for (null:
   /// none showing).
@@ -39,6 +43,9 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
     super.initState();
     final service = _service;
     service.failure.addListener(_onFailure);
+    _updater?.status.addListener(_onUpdate);
+    // It may be known already, from an earlier run.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onUpdate());
     // One place announces automatic skips, whichever screen is showing.
     // A "Skipped" bar belongs to its episode: gone when another one loads.
     _episodes = service.nowPlaying.listen((n) {
@@ -74,6 +81,35 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
           ),
         );
     });
+  }
+
+  /// Says once that there's a new version; after that, Settings shows it.
+  void _onUpdate() {
+    if (!mounted) return;
+    final s = _updater?.status.value;
+    final version = s?.update?.version;
+    final settings = ref.read(settingsProvider);
+    if (version == null ||
+        s!.phase != UpdatePhase.available ||
+        settings.updateAnnounced == version) {
+      return;
+    }
+    unawaited(settings.setUpdateAnnounced(version));
+    _messenger.currentState?.showSnackBar(
+      SnackBar(
+        content: Text('Podfree $version is available'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 8),
+        persist: false,
+        action: SnackBarAction(
+          label: "What's new",
+          onPressed: () {
+            final context = _navigator.currentContext;
+            if (context != null) showUpdateSheet(context);
+          },
+        ),
+      ),
+    );
   }
 
   /// An episode couldn't be played: say so on whichever screen is showing. Gone
@@ -141,6 +177,7 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
   @override
   void dispose() {
     _service.failure.removeListener(_onFailure);
+    _updater?.status.removeListener(_onUpdate);
     _skips?.cancel();
     _episodes?.cancel();
     super.dispose();
@@ -153,6 +190,7 @@ class _PodfreeAppState extends ConsumerState<PodfreeApp> {
       valueListenable: ref.read(settingsProvider).appearance,
       builder: (context, look, home) => MaterialApp(
         title: 'Podfree',
+        navigatorKey: _navigator,
         scaffoldMessengerKey: _messenger,
         debugShowCheckedModeBanner: false,
         themeMode: look.mode,

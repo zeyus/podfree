@@ -13,6 +13,7 @@ import '../domain/podcast_prefs.dart';
 import 'episode_actions.dart';
 import 'subscriptions.dart';
 import '../sync/sync_service.dart';
+import '../update/updater.dart';
 
 /// App-wide services. [playerServiceProvider] must be overridden in `main()`,
 /// because the audio handler is created during startup.
@@ -85,6 +86,10 @@ final analysisServiceProvider = Provider<AnalysisService>(
 /// The ad detector's download, where it isn't built in (the web); overridden in
 /// `main()`.
 final detectorDownloadProvider = Provider<DetectorDownload?>((ref) => null);
+
+/// Updates of the app itself, where it does that (Android); overridden in
+/// `main()`.
+final updaterProvider = Provider<Updater?>((ref) => null);
 
 // ---- data streams ---------------------------------------------------------
 

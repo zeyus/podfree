@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -578,6 +579,97 @@ void main() {
     expect(playingGuid(), 'b');
     expect((await db.episode(feed, 'a'))!.played, isTrue);
     expect(await db.queueKeys(), [(feed, 'b'), (feed, 'c')]);
+  });
+
+  group('with "delete played", the download goes', () {
+    late Directory dir;
+    bool kept(String g) => File('${dir.path}/$g.mp3').existsSync();
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('podfree_player');
+      addTearDown(() => dir.delete(recursive: true));
+      File('${dir.path}/a.mp3').writeAsBytesSync([1]);
+      await db.setLocalPath(feed, 'a', '${dir.path}/a.mp3');
+      await settings.setDeletePlayed(true);
+      await settle();
+    });
+
+    test('when it ends', () async {
+      service.position.value = length;
+      position = length;
+      states.add(ProcessingState.completed);
+      await settle();
+      // Deleting a file takes real time.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(playingGuid(), 'b');
+      expect(kept('a'), isFalse);
+      expect((await db.episode(feed, 'a'))!.localPath, isNull);
+    });
+
+    test('when another is chosen in its last seconds', () async {
+      position = length - const Duration(seconds: 10);
+      await service.playEpisode(ep('b'));
+      expect(kept('a'), isFalse);
+      expect(await db.queueKeys(), [(feed, 'b'), (feed, 'c')]);
+    });
+
+    test('when marked played in the player, once it leaves it', () async {
+      position = const Duration(minutes: 40);
+      await actions.markPlayed([(feed, 'a')]);
+      expect(kept('a'), isTrue);
+      await service.playEpisode(ep('b'));
+      expect(kept('a'), isFalse);
+    });
+
+    test('but not if that was undone', () async {
+      position = const Duration(minutes: 40);
+      final undo = await actions.undoable([(feed, 'a')], actions.markPlayed);
+      await undo();
+      await service.playEpisode(ep('b'));
+      expect(kept('a'), isTrue);
+    });
+
+    test('nor when it was only started', () async {
+      position = const Duration(minutes: 40);
+      await service.playEpisode(ep('b'));
+      expect(kept('a'), isTrue);
+    });
+
+    test('nor when an old one is heard again and left halfway', () async {
+      await db.setPlayed([(feed, 'a')], true);
+      position = const Duration(minutes: 40);
+      await service.playEpisode(ep('b'));
+      expect(kept('a'), isTrue);
+    });
+
+    test('at the next start, if the app was closed at its end', () async {
+      await db.upsertEpisodes([
+        const Episode(
+          guid: 'a',
+          feedUrl: feed,
+          title: 'a',
+          audioUrl: 'https://cdn/a',
+          duration: length,
+        ),
+      ]);
+      Future<void> restart(Duration at) async {
+        await db.savePosition(feed, 'a', at, played: true);
+        final again = PlayerService(
+          handler: PodfreeAudioHandler(audio),
+          db: db,
+          settings: settings,
+          actions: EpisodeActions(db, DownloadService(db), settings),
+        );
+        await again.restore();
+        expect(again.current, isNull);
+        await again.dispose();
+      }
+
+      await restart(const Duration(minutes: 40)); // being heard again
+      expect(kept('a'), isTrue);
+      await restart(length - const Duration(seconds: 5));
+      expect(kept('a'), isFalse);
+    });
   });
 
   test('the threshold can be turned off', () async {

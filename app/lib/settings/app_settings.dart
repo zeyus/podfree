@@ -93,6 +93,10 @@ class AppSettings implements PodcastDefaults {
   static const _version = 'app.settingsVersion';
   static const _showAdvanced = 'app.showAdvanced';
   static const _failuresRetriedFor = 'app.failuresRetriedFor';
+  static const _checkUpdates = 'app.checkUpdates';
+  static const _updateCheckedAt = 'app.updateCheckedAt';
+  static const _foundUpdate = 'app.foundUpdate';
+  static const _updateAnnounced = 'app.updateAnnounced';
   static String _skipMode(SegmentCategory c) => 'skip.${c.name}';
 
   static bool Function(String) _nameOf(List<Enum> values) =>
@@ -258,6 +262,10 @@ class AppSettings implements PodcastDefaults {
         IntSetting(key: 'settingsVersion', defaultValue: 0),
         BoolSetting(key: 'showAdvanced', defaultValue: false),
         StringSetting(key: 'failuresRetriedFor', defaultValue: ''),
+        BoolSetting(key: 'checkUpdates', defaultValue: true),
+        StringSetting(key: 'updateCheckedAt', defaultValue: ''),
+        StringSetting(key: 'foundUpdate', defaultValue: ''),
+        StringSetting(key: 'updateAnnounced', defaultValue: ''),
       ]),
     ];
   }
@@ -298,6 +306,9 @@ class AppSettings implements PodcastDefaults {
         _indexSecret,
         _version,
         _failuresRetriedFor,
+        _updateCheckedAt,
+        _foundUpdate,
+        _updateAnnounced,
         _lastEpisode,
         _oldestFirst,
       }.contains(key);
@@ -469,6 +480,26 @@ class AppSettings implements PodcastDefaults {
   String get failuresRetriedFor => _s.getString(_failuresRetriedFor);
   Future<void> setFailuresRetriedFor(String v) =>
       _s.setString(_failuresRetriedFor, v);
+
+  /// Look for a new version of the app about once a day (where it updates
+  /// itself).
+  bool get checkUpdates => _s.getBool(_checkUpdates);
+  Future<void> setCheckUpdates(bool v) => _s.setBool(_checkUpdates, v);
+
+  /// When that last worked.
+  DateTime? get updateCheckedAt =>
+      DateTime.tryParse(_s.getString(_updateCheckedAt));
+  Future<void> setUpdateCheckedAt(DateTime t) =>
+      _s.setString(_updateCheckedAt, t.toIso8601String());
+
+  /// The update it found (`AppUpdate.encode`); empty if none.
+  String get foundUpdate => _s.getString(_foundUpdate);
+  Future<void> setFoundUpdate(String v) => _s.setString(_foundUpdate, v);
+
+  /// The last version the listener was told about.
+  String get updateAnnounced => _s.getString(_updateAnnounced);
+  Future<void> setUpdateAnnounced(String v) =>
+      _s.setString(_updateAnnounced, v);
 
   bool get deletePlayed => _s.getBool(_deletePlayed);
   Future<void> setDeletePlayed(bool v) => _s.setBool(_deletePlayed, v);

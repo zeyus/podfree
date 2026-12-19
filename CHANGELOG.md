@@ -2,6 +2,12 @@
 
 Each release (a `v<version>` tag) needs a section here: it becomes the release notes.
 
+## 0.6.2
+
+- Android: Automatic updates, can be disabled.
+- Android: Fix issue with player / notification service.
+- With the "Delete played episodes" option, there was a bug that prevented some episodes from getting deleted, that's now fixed.
+
 ## 0.6.1
 
 - When an episode won't play or download via a tracker, Podfree now tries to reach the host directly. In the web version this also lets more episodes be downloaded. Configurable in settings.

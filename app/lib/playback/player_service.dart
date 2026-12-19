@@ -199,7 +199,16 @@ class PlayerService implements MediaLibrary {
     final k = settings.lastEpisode;
     if (k == null || _current != null) return;
     final row = await db.episode(k.$1, k.$2);
-    if (row == null || row.played) return;
+    if (row == null) return;
+    if (row.played) {
+      // Closed right at its end, before the rules for played episodes ran. (An
+      // old one being played again is somewhere else.)
+      final length = row.durationMs;
+      if (length != null && length - row.positionMs < _atEnd.inMilliseconds) {
+        await actions.playedAlready([k]);
+      }
+      return;
+    }
     await playEpisode(row.toEpisode(), play: false);
   }
 
@@ -298,6 +307,14 @@ class PlayerService implements MediaLibrary {
   /// It's shown as the current one from the start. If it can't be loaded it
   /// stays so, with the reason in [failure]; pressing play tries again.
   Future<void> playEpisode(Episode episode, {bool play = true}) async {
+    final before = _currentKey;
+    await _load(episode, play: play);
+    if (before != null && before != _currentKey) {
+      await actions.leftPlayer(before);
+    }
+  }
+
+  Future<void> _load(Episode episode, {required bool play}) async {
     final load = ++_loads;
     _playAsked = play;
     await _savePosition();
@@ -639,9 +656,7 @@ class PlayerService implements MediaLibrary {
       _nowPlaying.add(null);
       chapters.value = const [];
       await settings.setLastEpisode(null);
-    }
-    if (done != null && settings.deletePlayed) {
-      await actions.deleteDownloads([done]);
+      await actions.leftPlayer(done);
     }
   }
 
@@ -741,6 +756,9 @@ class PlayerService implements MediaLibrary {
     handler.refreshControls(); // the buttons show the steps
   }
 
+  /// With less than this left, an episode counts as played.
+  static const _atEnd = Duration(seconds: 30);
+
   Future<void> _savePosition({bool? played}) async {
     final cur = _current;
     if (cur == null || _loading || failure.value != null) return;
@@ -748,8 +766,8 @@ class PlayerService implements MediaLibrary {
     final pos = player.position;
     final d = player.duration;
     // (Desktop: 0 long after an error.)
-    final nearEnd =
-        d != null && d > Duration.zero && d - pos < const Duration(seconds: 30);
+    final nearEnd = d != null && d > Duration.zero && d - pos < _atEnd;
+    if (nearEnd) actions.finishedInPlayer(_currentKey!);
     await db.savePosition(
       cur.episode.feedUrl,
       cur.episode.guid,

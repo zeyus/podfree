@@ -21,6 +21,7 @@ import 'detector_tile.dart';
 import 'opml_flows.dart';
 import 'sync_screen.dart';
 import 'tabs_screen.dart';
+import 'update_ui.dart';
 import 'widgets.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -44,6 +45,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
+          const UpdateTile(),
           const _Section('Appearance'),
           _ChoiceTile<ThemeMode>(
             icon: Icons.brightness_6_outlined,
@@ -462,6 +464,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               setState(() {});
             },
           ),
+          const UpdateSettings(),
           ListTile(
             leading: const AppIcon(size: 24),
             title: const Text('About podfree'),

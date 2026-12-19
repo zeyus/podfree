@@ -31,6 +31,8 @@ import 'state/subscriptions.dart';
 import 'sync/sync_service.dart';
 import 'state/providers.dart';
 import 'ui/app.dart';
+import 'update/load_updater.dart';
+import 'update/updater.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -130,14 +132,25 @@ Future<void> main() async {
   final recorder = SyncRecorder(db, settings);
   actions.recorder = recorder;
   player.recorder = recorder;
-  final sync = SyncService(
-    db: db,
-    settings: settings,
-    subscriptions: subscriptions,
-    recorder: recorder,
-  )..playing = (() => player.currentKey);
+  final sync =
+      SyncService(
+          db: db,
+          settings: settings,
+          subscriptions: subscriptions,
+          recorder: recorder,
+        )
+        ..playing = (() => player.currentKey)
+        ..onPlayed = actions.playedAlready;
   sync.start();
   unawaited(BackgroundRefresh.schedule(settings));
+
+  Updater? updater;
+  try {
+    updater = await loadUpdater(settings, client);
+    unawaited(updater?.start());
+  } on Object catch (e) {
+    debugPrint('No updates ($e)');
+  }
 
   runApp(
     ProviderScope(
@@ -152,6 +165,7 @@ Future<void> main() async {
         syncServiceProvider.overrideWithValue(sync),
         analysisServiceProvider.overrideWithValue(analysis),
         detectorDownloadProvider.overrideWithValue(detector),
+        updaterProvider.overrideWithValue(updater),
       ],
       child: const PodfreeApp(),
     ),
